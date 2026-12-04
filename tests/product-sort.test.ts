@@ -19,7 +19,7 @@ test("レアリティが高い順、その中ではカード番号の数値順�
   );
 });
 
-test("デジモン出力はP2、P1、通常レアリティ順になる", () => {
+test("デジモン出力はP2、P1、通常の順で、それぞれレアリティ順、型番順になる", () => {
   const cards = [
     { sourceType: "digimon", variationCode: "N", rarity: "SEC", cardNumber: "BT26-100" },
     { sourceType: "digimon", variationCode: "P1", rarity: "SR", cardNumber: "BT26-010" },
@@ -34,8 +34,8 @@ test("デジモン出力はP2、P1、通常レアリティ順になる", () => {
     [
       "P2:BT26-002",
       "P2:BT26-020",
-      "P1:BT26-001",
       "P1:BT26-010",
+      "P1:BT26-001",
       "N:BT26-100",
       "N:BT26-001",
     ],

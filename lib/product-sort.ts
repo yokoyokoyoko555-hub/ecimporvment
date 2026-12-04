@@ -125,12 +125,6 @@ export function compareProductsForExport(
     digimonVariationRank(b.sourceType, b.variationCode);
   if (variationOrder) return variationOrder;
 
-  const variationRank = digimonVariationRank(a.sourceType, a.variationCode);
-  if (variationRank < 2)
-    return (
-      compareCardNumber(a.cardNumber, b.cardNumber) ||
-      compareVariationAndDamage(a.variationCode, b.variationCode)
-    );
   return (
     compareByRarityAndCardNumber(a, b) ||
     compareVariationAndDamage(a.variationCode, b.variationCode)
