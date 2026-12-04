@@ -161,7 +161,9 @@ export async function GET(request: Request) {
           { error: `おちゃのこCSVの列数エラーです（${headers.length}列）` },
           { status: 500 },
         );
-      const rows = products.map((product) => {
+      // おちゃのこは新しく登録した商品（商品番号の大きい順）から一覧に出すため、
+      // CSVは表示したい順の逆で並べる（最後の行が一覧の先頭になる）。
+      const rows = [...products].reverse().map((product) => {
         const values = Array(193).fill("");
         const set = (name: string, value: unknown) => {
           const index = headers.indexOf(name);
