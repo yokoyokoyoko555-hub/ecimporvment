@@ -34,6 +34,6 @@ test("おちゃのこ最新版CSVは193列を所定の順序で出力する", ()
   assert.equal(headers.includes("説明（スマートフォン版）"), false);
 });
 
-test("おちゃのこ取込時の公開状態は準備中を既定値にする", () => {
-  assert.equal(OCHANOKO_DEFAULT_PUBLICATION_STATUS, "準備中");
+test("おちゃのこ取込時の公開状態は表示（陳列中）を既定値にする", () => {
+  assert.equal(OCHANOKO_DEFAULT_PUBLICATION_STATUS, "表示");
 });

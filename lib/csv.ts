@@ -5,7 +5,7 @@ export const csvCell = (value: unknown) => {
 
 export const csvLine = (values: unknown[]) => values.map(csvCell).join(",");
 
-export const OCHANOKO_DEFAULT_PUBLICATION_STATUS = "準備中";
+export const OCHANOKO_DEFAULT_PUBLICATION_STATUS = "表示";
 
 export function ochanokoHeaders() {
   const headers = [
