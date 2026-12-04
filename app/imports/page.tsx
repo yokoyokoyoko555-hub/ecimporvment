@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { listBatches } from "@/lib/repository";
 import "./imports.css";
+import { DeleteFailedImportButton } from "./delete-failed-import-button";
 
 export const dynamic = "force-dynamic";
 
@@ -91,9 +92,14 @@ export default async function ImportsPage({
                   <span className="badge">{batch.status}</span>
                 </td>
                 <td>
-                  <Link className="button secondary" href={`/imports/${batch.id}`}>
-                    確認・編集
-                  </Link>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                    {batch.status === "failed" && (
+                      <DeleteFailedImportButton batchId={batch.id} setName={batch.set_name} />
+                    )}
+                    <Link className="button secondary" href={`/imports/${batch.id}`}>
+                      確認・編集
+                    </Link>
+                  </div>
                 </td>
               </tr>
             ))}
