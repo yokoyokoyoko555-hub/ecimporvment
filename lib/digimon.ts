@@ -72,10 +72,34 @@ export function parseDigimonCards(html: string, pageUrl: string): DigimonCard[] 
   return cards;
 }
 
+const FETCH_TIMEOUT_MS = 180_000;
+const FETCH_ATTEMPTS = 3;
+
+// 公式サイトは一覧ページ（1MB超）の応答が遅く、途中で接続が切れることもあるため、長めの待ち時間で数回やり直す。
+async function fetchDigimonHtml(url: string) {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetch(url, {
+        headers: { "User-Agent": "CardFlow/0.1 (+product registration; low-frequency fetch)" },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (response.ok) return await response.text();
+      lastError = new Error(`HTTP ${response.status}`);
+      if (response.status < 500 && response.status !== 429) break;
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < FETCH_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, attempt * 3_000));
+  }
+  const reason = lastError instanceof Error && lastError.name === "TimeoutError"
+    ? `${FETCH_TIMEOUT_MS / 1000}秒以内に応答がありませんでした`
+    : lastError instanceof Error ? lastError.message : String(lastError);
+  throw new Error(`公式サイトの取得に失敗しました（${reason}）。時間をおいて再度お試しください。`);
+}
+
 export async function fetchDigimonCards(url: string) {
-  const response = await fetch(url, { headers: { "User-Agent": "CardFlow/0.1 (+product registration; low-frequency fetch)" }, signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new Error(`公式サイトの取得に失敗しました（HTTP ${response.status}）`);
-  const cards = parseDigimonCards(await response.text(), url);
-  if (cards.length === 0) throw new Error("カード情報を検出できませんでした。URLまたは公式サイトの構造を確認してください。 ");
+  const cards = parseDigimonCards(await fetchDigimonHtml(url), url);
+  if (cards.length === 0) throw new Error("カード情報を検出できませんでした。URLまたは公式サイトの構造を確認してください。");
   return cards;
 }

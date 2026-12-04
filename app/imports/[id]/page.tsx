@@ -45,8 +45,9 @@ export default async function Page({
     card_count: number;
     status: string;
     source_type: string;
+    error_message: string | null;
   }>(
-    "SELECT set_name,set_code,card_count,status,source_type FROM import_batches WHERE id=$1",
+    "SELECT set_name,set_code,card_count,status,source_type,error_message FROM import_batches WHERE id=$1",
     [id],
   );
   if (!batchResult.rows[0]) notFound();
@@ -97,6 +98,9 @@ export default async function Page({
           <p className="subtitle">
             {batch.set_code}・{batch.card_count}件・{batch.status}
           </p>
+          {batch.status === "failed" && batch.error_message && (
+            <div className="notice" role="alert" style={{ marginTop: 8 }}>取込に失敗しました: {batch.error_message}</div>
+          )}
         </div>
         <div className="headerActions">
           {["onepiece", "haikyu"].includes(batch.source_type) && (
