@@ -80,7 +80,7 @@ export async function lookupPsaCert(cert: string, token: string, request: typeof
   let response: Response;
   try {
     response = await request(ENDPOINT + cert, {
-      headers: { Authorization: `bearer ${token}`, Accept: "application/json" },
+      headers: { Authorization: `bearer ${token}`, Accept: "application/json", "User-Agent": "CardFlow/1.0" },
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
@@ -89,6 +89,21 @@ export async function lookupPsaCert(cert: string, token: string, request: typeof
   }
   if (response.status === 429) throw new PsaError("PSAに問い合わせできる回数（無料は1日100回）を超えました。手で入力してください", 429);
   if (response.status === 204) throw new PsaError("この鑑定番号はPSAに見つかりません。番号を確認してください", 404);
+  if (response.status === 403) {
+    // 鍵が断られたのか、PSA の手前の防御（Cloudflare）にサーバーごと止められたのかを、返ってきた中身で見分ける
+    const body = (await response.text().catch(() => "")).trim();
+    const blocked = response.headers.has("cf-mitigated") || /^</.test(body);
+    const said = body.replace(/<(script|style)[\s\S]*?<\/\1>|<[^>]*>/gi, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    console.error("PSA 403", { blocked, ray: response.headers.get("cf-ray"), said });
+    if (/approved customers/i.test(said))
+      throw new PsaError("PSAの利用の承認がまだ下りていません。承認されるまでは手で入力してください", 502);
+    throw new PsaError(
+      blocked
+        ? `PSAの防御の仕組みに、CardFlowのサーバーからの接続が止められました（403）。鍵の間違いではなさそうです。手で入力してください。PSAの返事: ${said || "なし"}`
+        : `PSAに断られました（403）。鍵の貼り間違いか、利用の許可がまだの可能性があります。PSAの返事: ${said || "なし"}`,
+      502,
+    );
+  }
   // PSA は鍵が違うときも 500 を返す
   if (!response.ok) throw new PsaError(`PSAがエラーを返しました（${response.status}）。続くときは PSA_API_TOKEN の鍵を確認してください`, 502);
   return readPsaResponse(await response.json().catch(() => null), cert);

@@ -41,5 +41,9 @@ test("見つからない番号・違う番号・読めない応答・エラー�
   assert.deepEqual(sent, ["https://api.psacard.com/publicapi/cert/GetByCertNumber/12345678", "bearer key"]);
   await assert.rejects(lookupPsaCert("12345678", "key", reply(429)), /100回/);
   await assert.rejects(lookupPsaCert("12345678", "key", reply(500)), /鍵を確認/);
+  const answer = (body: string) => async () => new Response(body, { status: 403 });
+  await assert.rejects(lookupPsaCert("12345678", "key", answer("<html><title>Just a moment...</title></html>")), /止められました.*Just a moment/);
+  await assert.rejects(lookupPsaCert("12345678", "key", answer('"Not approved"')), /断られました.*Not approved/);
+  await assert.rejects(lookupPsaCert("12345678", "key", answer('{"Message":"Access to this API is limited to approved customers."}')), /承認がまだ/);
   await assert.rejects(lookupPsaCert("12345678", "key", reply(204)), /見つかりません/);
 });
