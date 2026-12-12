@@ -1,0 +1,167 @@
+import { z } from "zod";
+import { ONEPIECE_NAMES } from "./onepiece-names";
+import { ONEPIECE_SETS } from "./onepiece-sets";
+import { convertToShopify, normalizeWord, type ShopifyItem, type ShopifySettings } from "./shopify-csv";
+import { DEFAULT_TRANSLATIONS } from "./shopify-translations";
+
+// PSA 鑑定品と未開封 BOX。おちゃのこには出さず、スマレジと Shopify に同じ商品コードで登録する
+
+export const LANGUAGES = { ja: "日本語版", en: "英語版", zh: "中国版", ko: "韓国版" } as const;
+export const BOX_TYPES = { box: "BOX", case: "カートン", deck: "デッキ" } as const;
+export const GAMES = [
+  "ワンピースカード", "ポケモンカード", "ドラゴンボール", "デジモンカードゲーム", "遊戯王",
+  "ディズニー・ロルカナ", "ハリー・ポッター カードゲーム", "ハイキュー!!バボカ!!BREAK", "Xross Stars",
+] as const;
+
+const ENGLISH_LANGUAGES = { ja: "Japanese", en: "English", zh: "Chinese", ko: "Korean" } as const;
+const CODE_PREFIX = { box: "BOX", case: "CTN", deck: "DECK" } as const;
+
+const text = (max: number) => z.string().trim().max(max).default("");
+const yen = z.number().int().max(100_000_000);
+
+// 文字数は、スマレジに入る長さ（商品コード20文字・商品名85文字）に合わせて短めにしている
+export const specialProductSchema = z
+  .object({
+    kind: z.enum(["psa", "box"]),
+    code: z.string().trim().toUpperCase().min(1, "PSAは鑑定番号、BOXは弾のコードを入力してください（弾のコードがない商品は、商品コードを自分で決めて入力）").regex(/^[A-Z0-9][A-Z0-9-]{0,19}$/, "商品コードは半角の英数字とハイフンで、20文字までです"),
+    game: z.enum(GAMES),
+    language: z.enum(["ja", "en", "zh", "ko"]),
+    name: z.string().trim().min(1, "名前を入力してください").max(100),
+    name_en: text(150),
+    set_code: text(20),
+    card_number: text(30),
+    features: text(100),
+    cert_number: text(12),
+    grade: text(4),
+    box_type: z.enum(["", "box", "case", "deck"]).default(""),
+    shrink: z.boolean().default(true),
+    title_ja: text(85),
+    title_en: text(255),
+    price: yen.positive("店頭の価格を入力してください"),
+    overseas_price: yen.positive().nullable(),
+    cost: yen.nonnegative().nullable(),
+    quantity: z.number().int().min(0).max(9999),
+    weight: z.number().int().positive().max(100_000).nullable(),
+    images: z.array(z.url({ protocol: /^https$/, error: "写真は https:// で始まるURLを1行に1つ入れてください" }).max(1000)).max(20),
+  })
+  .superRefine((value, context) => {
+    const fail = (message: string) => context.addIssue({ code: "custom", message });
+    if (value.kind === "psa") {
+      if (!/^\d{5,12}$/.test(value.cert_number)) fail("PSAの鑑定番号を数字で入力してください");
+      if (!/^(?:10|[1-9](?:\.5)?)$/.test(value.grade)) fail("グレードを入力してください（例: 10）");
+      if (value.quantity > 1) fail("PSAは1枚ずつ別の商品にするので、数は1までです");
+    } else if (!value.box_type) fail("BOX・カートン・デッキのどれかを選んでください");
+    if (japaneseTitle(value).length > 85) fail("商品名が長すぎます（85文字まで）");
+  });
+
+export type SpecialInput = z.infer<typeof specialProductSchema>;
+export type SpecialProduct = SpecialInput & {
+  id: string;
+  smaregi_exported_at: string | null;
+  shopify_exported_at: string | null;
+  updated_at: string;
+};
+// 商品名と商品コードを決める項目。入力の途中でも使う
+type Draft = Pick<SpecialInput, "kind" | "game" | "language" | "name" | "set_code" | "card_number" | "features" | "cert_number" | "grade" | "box_type" | "shrink" | "title_ja">;
+
+/** 「op01」「OP-1」などを「OP-01」にそろえる */
+export function normalizeSetCode(value: string) {
+  const code = normalizeWord(value).toUpperCase();
+  const match = code.match(/^([A-Z]+)-?(\d{1,2})$/);
+  return match ? `${match[1]}-${match[2].padStart(2, "0")}` : code;
+}
+
+export const normalizeCardNumber = (value: string) => normalizeWord(value).toUpperCase();
+
+/** 商品コードの案。決まらないときは空 */
+export function suggestCode(value: Pick<Draft, "kind" | "cert_number" | "box_type" | "set_code" | "language" | "shrink">) {
+  if (value.kind === "psa") return value.cert_number ? `PSA-${value.cert_number}` : "";
+  const set = value.set_code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  if (!set || !value.box_type) return "";
+  return [
+    CODE_PREFIX[value.box_type], set,
+    value.language === "ja" ? "" : value.language.toUpperCase(),
+    value.shrink ? "" : "NS",
+  ].filter(Boolean).join("-");
+}
+
+/** 型番・弾のコードから、公式の名前を引く（ワンピースだけ） */
+export function lookupNames(game: string, kind: "psa" | "box", code: string) {
+  if (game !== "ワンピースカード") return null;
+  const names = kind === "psa" ? ONEPIECE_NAMES[code] : ONEPIECE_SETS[code];
+  // 公式リストは「モンキー・Ｄ・ルフィ」と全角なので、国内サイトと同じ半角にそろえる
+  return names ? ([normalizeWord(names[0]), names[1]] as const) : null;
+}
+
+const series = (code: string): readonly [string, string] =>
+  code.startsWith("PRB") ? ["プレミアムブースター", "Premium Booster"]
+    : code.startsWith("EB") ? ["エクストラブースター", "Extra Booster"]
+      : code.startsWith("OP") ? ["ブースターパック", "Booster"]
+        : ["", ""];
+
+/** スマレジの商品名 */
+export function japaneseTitle(value: Draft) {
+  if (value.title_ja) return value.title_ja;
+  const mark = (inner: string) => (inner ? `【${inner}】` : "");
+  const language = value.language === "ja" ? "" : mark(LANGUAGES[value.language]);
+  if (value.kind === "psa")
+    return `${mark(`PSA${value.grade}`)}${value.name}${mark(value.features)}${mark(value.card_number)}${language}`;
+  const isDeck = value.box_type === "deck";
+  const type = value.box_type && !isDeck ? BOX_TYPES[value.box_type] : "";
+  const label = isDeck ? (value.set_code.startsWith("ST") ? "スタートデッキ" : "デッキ") : series(value.set_code)[0];
+  return `${[label, value.name, type].filter(Boolean).join(" ")}${mark(value.set_code)}${language}${value.shrink ? "" : "【シュリンクなし】"}`;
+}
+
+/** BOX の英語の商品名。PSA は Shopify の変換（公式の英語名と辞書）に任せる */
+function boxTitle(value: SpecialInput) {
+  const label = value.box_type === "deck" ? (value.set_code.startsWith("ST") ? "Starter Deck" : "Deck") : `${series(value.set_code)[1]} ${value.box_type === "case" ? "Case" : "Box"}`.trim();
+  const version = ENGLISH_LANGUAGES[value.language];
+  return [
+    value.name_en || value.name, value.set_code, label, value.shrink ? "" : "(No Shrink Wrap)",
+    `- ${version}`, DEFAULT_TRANSLATIONS[value.game],
+  ].filter(Boolean).join(" ");
+}
+
+/** Shopify の商品に変える。英語名・タグ・説明・税関用CSVは、おちゃのこのCSVと同じ仕組みを使う */
+export function toShopifyItem(value: SpecialProduct, settings: ShopifySettings, words: Record<string, string>): ShopifyItem {
+  const row = {
+    "商品名": japaneseTitle({ ...value, title_ja: "" }),
+    "型番/品番": value.code,
+    "カテゴリ": value.game,
+    "サブカテゴリ": value.set_code || value.card_number.replace(/^([A-Z]+)(\d{2})-.*$/, "$1-$2"),
+    "販売価格": String(value.overseas_price ?? value.price),
+    "在庫数": String(value.quantity),
+    "重量別適用時の重さ": value.weight ? String(value.weight) : "",
+    "鑑定番号": value.cert_number,
+    "メイン写真": value.images[0] ?? "",
+    ...Object.fromEntries(value.images.slice(1).map((url, index) => [`サブ写真${index + 1}`, url])),
+    "英語の状態": value.shrink ? "Factory sealed, unopened" : "Unopened, without shrink wrap",
+  };
+  const [item] = convertToShopify(
+    [row],
+    {
+      ...settings,
+      // 国内に残す枚数や最低価格は、1枚ずつ選んで出す商品には使わない
+      keepBack: 0, maxQty: 0, minPrice: 0, skipZero: false, skipHidden: false, skipDamaged: false,
+      // 海外の価格を決めてあれば、通貨を換えるだけにする
+      ...(value.overseas_price ? { markup: 0, exTax: false } : {}),
+    },
+    words,
+    {
+      [value.code.toLowerCase()]: {
+        kind: value.kind,
+        title: value.title_en || (value.kind === "box" ? boxTitle(value) : undefined),
+        confirmed: ["鑑定番号と現物の写真を確認"],
+      },
+    },
+  );
+  return item;
+}
+
+// CP932 にない形の記号を、同じ見た目のものに置きかえる
+const toSjisText = (value: string) =>
+  value.replace(/〜/g, "～").replace(/−/g, "－").replace(/[–—]/g, "―").replace(/‼/g, "!!").replace(/\s+/g, " ");
+
+/** スマレジの商品CSV（7列）の行 */
+export const toSmaregiRow = (value: SpecialInput, departmentId: string) =>
+  ["", departmentId, value.code, toSjisText(japaneseTitle(value)), value.cost === null ? "" : String(value.cost), String(value.price), "0"];

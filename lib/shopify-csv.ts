@@ -399,7 +399,8 @@ function convertRow(
     ["Card number", parsed.cardNumber],
     ["Language", language],
     ["Grade", kind === "psa" && parsed.grade ? `PSA ${parsed.grade}` : ""],
-    ["Condition", kind === "single" ? conditionLabel(condition, settings) : ""],
+    ["PSA certification number", kind === "psa" ? row["鑑定番号"] : ""],
+    ["Condition", kind === "single" ? conditionLabel(condition, settings) : kind === "box" ? row["英語の状態"] : ""],
   ];
   const description =
     `<ul>${details

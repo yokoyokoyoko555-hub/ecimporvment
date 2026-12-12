@@ -1,0 +1,81 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseCsvRows } from "../lib/legacy-csv";
+import { buildCustomsCsv, buildShopifyCsv, DEFAULT_SHOPIFY_SETTINGS } from "../lib/shopify-csv";
+import {
+  japaneseTitle, lookupNames, normalizeSetCode, specialProductSchema, suggestCode, toShopifyItem, toSmaregiRow,
+} from "../lib/special-products";
+
+const base = { game: "ワンピースカード", language: "ja", price: 50000, overseas_price: null, cost: null, quantity: 1, weight: null, images: [] };
+const psa = (change = {}) => specialProductSchema.parse({
+  ...base, kind: "psa", code: "psa-12345678", name: "モンキー・D・ルフィ", card_number: "OP09-119", features: "スーパーパラレル",
+  cert_number: "12345678", grade: "10", ...change,
+});
+const box = (change = {}) => specialProductSchema.parse({
+  ...base, kind: "box", code: "BOX-OP18", name: "神の支配", name_en: "The Dominance of God", set_code: "OP-18", box_type: "box", quantity: 12, ...change,
+});
+const saved = (value: ReturnType<typeof psa>) => ({ ...value, id: "1", smaregi_exported_at: null, shopify_exported_at: null, updated_at: "" });
+const item = (value: ReturnType<typeof psa>, settings = {}) => toShopifyItem(saved(value), { ...DEFAULT_SHOPIFY_SETTINGS, ...settings }, {});
+
+test("スマレジとShopifyに同じ商品コードで出す", () => {
+  for (const value of [psa(), box()]) {
+    const [header, row] = parseCsvRows(buildShopifyCsv([item(value)], DEFAULT_SHOPIFY_SETTINGS));
+    assert.equal(row[header.indexOf("SKU")], value.code);
+    assert.equal(toSmaregiRow(value, "5")[2], value.code);
+  }
+  assert.deepEqual(toSmaregiRow(psa({ cost: 30000 }), "5"), [
+    "", "5", "PSA-12345678", "【PSA10】モンキー・D・ルフィ【スーパーパラレル】【OP09-119】", "30000", "50000", "0",
+  ]);
+});
+
+test("PSAの英語名・種類・鑑定番号・重さ", () => {
+  const result = item(psa());
+  assert.equal(result.title, "PSA 10 Monkey.D.Luffy OP09-119 Super Parallel - Japanese One Piece Card Game");
+  assert.deepEqual([result.kind, result.qty, result.weight, result.price], ["psa", 1, 120, "50000"]);
+  assert.match(result.tags, /Graded Card/);
+  assert.match(result.tags, /OP-09/);
+  assert.match(result.description, /PSA certification number:<\/strong> 12345678/);
+  assert.deepEqual(result.warnings, ["写真なし"]);
+  assert.match(item(psa({ language: "en" })).title, /- English One Piece Card Game$/);
+});
+
+test("BOXの商品名と、シュリンク・言語の違い", () => {
+  assert.equal(japaneseTitle(box()), "ブースターパック 神の支配 BOX【OP-18】");
+  const result = item(box());
+  assert.equal(result.title, "The Dominance of God OP-18 Booster Box - Japanese One Piece Card Game");
+  assert.deepEqual([result.kind, result.qty], ["box", 12]);
+  assert.match(result.tags, /Sealed Product/);
+  assert.match(result.description, /Factory sealed/);
+  const photos = ["https://example.com/a.jpg", "https://example.com/b.jpg"];
+  assert.deepEqual([item(box({ images: photos })).images, item(box({ images: photos })).warnings], [photos, []]);
+  const other = box({ shrink: false, language: "en", box_type: "case" });
+  assert.equal(item(other).title, "The Dominance of God OP-18 Booster Case (No Shrink Wrap) - English One Piece Card Game");
+  assert.equal(suggestCode(other), "CTN-OP18-EN-NS");
+  assert.equal(
+    item(box({ code: "DECK-ST01", set_code: "ST-01", name: "麦わらの一味", name_en: "Straw Hat Crew", box_type: "deck" })).title,
+    "Straw Hat Crew ST-01 Starter Deck - Japanese One Piece Card Game",
+  );
+});
+
+test("海外の価格を決めたら上乗せせず、在庫の設定にも左右されない", () => {
+  const settings = { markup: 20, keepBack: 1, maxQty: 1, minPrice: 999999 };
+  assert.equal(item(psa(), settings).price, "60000");
+  const fixed = item(box({ overseas_price: 9000 }), settings);
+  assert.deepEqual([fixed.price, fixed.qty, fixed.include], ["9000", 12, true]);
+});
+
+test("税関用CSVは日本語版だけ原産国を入れる", () => {
+  const { csv } = buildCustomsCsv([item(psa()), item(box({ language: "en" }))], DEFAULT_SHOPIFY_SETTINGS);
+  const rows = parseCsvRows(csv).slice(1, 3).map((row) => row.slice(-2));
+  assert.deepEqual(rows, [["JP", "9504.40"], ["", "9504.40"]]);
+});
+
+test("入力のまちがいを止める", () => {
+  const ok = { ...base, kind: "psa", code: "PSA-1", name: "ナミ", cert_number: "12345678", grade: "10" };
+  for (const change of [{ code: "PSA 1" }, { cert_number: "12A" }, { grade: "11" }, { quantity: 2 }, { price: 0 }, { images: ["http://a.jp/a.jpg"] }])
+    assert.equal(specialProductSchema.safeParse({ ...ok, ...change }).success, false, JSON.stringify(change));
+  assert.equal(specialProductSchema.safeParse(ok).success, true);
+  assert.deepEqual(lookupNames("ワンピースカード", "psa", "OP09-119"), ["モンキー・D・ルフィ", "Monkey.D.Luffy"]);
+  assert.equal(lookupNames("デジモンカードゲーム", "psa", "ST1-01"), null);
+  assert.deepEqual(["op1", "OP-18", "ｓｔ０１", "プレコレ"].map(normalizeSetCode), ["OP-01", "OP-18", "ST-01", "プレコレ"]);
+});

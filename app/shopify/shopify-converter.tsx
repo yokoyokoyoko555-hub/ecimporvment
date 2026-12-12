@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sendJson } from "@/lib/post-json";
+import { loadSettings, saveFile, STORAGE_KEY } from "./browser";
 import {
   buildCustomsCsv,
   buildShopifyCsv,
@@ -24,13 +25,6 @@ import {
   type ShopifySettings,
 } from "@/lib/shopify-csv";
 
-const STORAGE_KEY = "cardflow.shopify.settings.v3";
-// 傷ありを出さない・HSコードが空の初期値だった版。この2つ以外の設定だけ引き継ぐ
-const V2_STORAGE_KEY = "cardflow.shopify.settings.v2";
-// 在庫の初期値が「国内に1枚残す・海外は1枚まで」だった版。在庫以外の設定だけ引き継ぐ
-const OLD_STORAGE_KEY = "cardflow.shopify.settings";
-// 最初の版の初期値。実際の状態より良く見えるので、残っていたら今の初期値に置きかえる
-const OLD_CONDITIONS = ["A (Near Mint)", "A- (Minor wear)"];
 const PER_PAGE = 100;
 
 type Key = keyof ShopifySettings;
@@ -75,40 +69,6 @@ const FIELDS: [string, Field[]][] = [
     ["vendor", "販売元の名前", "text"],
   ]],
 ];
-
-function loadSettings(): ShopifySettings {
-  const settings = { ...DEFAULT_SHOPIFY_SETTINGS };
-  try {
-    const saved = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(V2_STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY) ?? "{}",
-    ) as Record<string, unknown>;
-    if (localStorage.getItem(STORAGE_KEY) === null) {
-      delete saved.skipDamaged;
-      if (!saved.hsCode) delete saved.hsCode;
-      if (localStorage.getItem(V2_STORAGE_KEY) === null) {
-        delete saved.maxQty;
-        delete saved.keepBack;
-      }
-    }
-    for (const key of Object.keys(settings) as Key[])
-      if (typeof saved[key] === typeof settings[key] && !OLD_CONDITIONS.includes(String(saved[key])))
-        Object.assign(settings, { [key]: saved[key] });
-  } catch {
-    // 読めないときは初期値を使う
-  }
-  return settings;
-}
-
-function saveFile(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : "処理に失敗しました");
 
