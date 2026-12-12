@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { lookupPsaCert, readPsaResponse } from "../lib/psa";
+
+const body = (change = {}) => ({
+  IsValidRequest: true, ServerMessage: "Request successful",
+  PSACert: {
+    CertNumber: "12345678", Year: "2024", Brand: "ONE PIECE JAPANESE OP09-EMPERORS IN THE NEW WORLD", CardNumber: "119",
+    Subject: "MONKEY D. LUFFY", Variety: "ALTERNATE ART", CardGrade: "GEM MT 10", ...change,
+  },
+});
+
+test("PSAのラベルから、型番・言語・グレード・特徴を読む", () => {
+  const label = readPsaResponse(body(), "12345678");
+  assert.deepEqual(label.found, { game: "ワンピースカード", language: "ja", card_number: "OP09-119", features: "パラレル" });
+  assert.deepEqual([label.grade, label.notes], ["10", []]);
+  assert.equal(readPsaResponse(body({ CardGrade: "MINT 9" }), "12345678").grade, "9");
+  assert.equal(readPsaResponse(body({ CardGrade: "NM-MT+ 8.5" }), "12345678").grade, "8.5");
+});
+
+test("言い切れない項目は入れずに知らせる", () => {
+  // 名前が型番のカードと合わない（別の弾の番号を持つ再録など）
+  const other = readPsaResponse(body({ Subject: "NAMI", Variety: "WANTED ALTERNATE ART", CardGrade: "AUTHENTIC" }), "12345678");
+  assert.deepEqual([other.found.card_number, other.found.features, other.grade, other.notes.length], [undefined, undefined, "", 3]);
+  const english = readPsaResponse(body({ Brand: "ONE PIECE OP09-EMPERORS IN THE NEW WORLD" }), "12345678");
+  assert.equal(english.found.language, "en");
+  assert.equal(english.notes.length, 1);
+});
+
+test("見つからない番号・違う番号・読めない応答・エラーを止める", async () => {
+  assert.throws(() => readPsaResponse({ IsValidRequest: true, ServerMessage: "No data found" }, "1"), /見つかりません/);
+  assert.throws(() => readPsaResponse({ IsValidRequest: false, ServerMessage: "Invalid CertNo" }, "1"), /形が正しくありません/);
+  assert.throws(() => readPsaResponse(body(), "87654321"), /違う鑑定番号/);
+  assert.throws(() => readPsaResponse(null, "1"), /読めませんでした/);
+  let sent: [string, string] | undefined;
+  const reply = (status: number, data: unknown = null): typeof fetch => async (url, init) => {
+    sent = [String(url), new Headers(init?.headers).get("authorization") ?? ""];
+    return new Response(status === 204 ? null : JSON.stringify(data), { status });
+  };
+  assert.equal((await lookupPsaCert("12345678", "key", reply(200, body()))).grade, "10");
+  assert.deepEqual(sent, ["https://api.psacard.com/publicapi/cert/GetByCertNumber/12345678", "bearer key"]);
+  await assert.rejects(lookupPsaCert("12345678", "key", reply(429)), /100回/);
+  await assert.rejects(lookupPsaCert("12345678", "key", reply(500)), /鍵を確認/);
+  await assert.rejects(lookupPsaCert("12345678", "key", reply(204)), /見つかりません/);
+});

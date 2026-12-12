@@ -19,7 +19,7 @@ export default async function Page() {
           <p className="subtitle">おちゃのこに出さない商品を登録して、スマレジ用とShopify用のCSVを同じ商品コードで作ります。</p>
         </div>
       </header>
-      <SpecialProducts initial={pool ? await listSpecialProducts() : []} words={words} />
+      <SpecialProducts initial={pool ? await listSpecialProducts() : []} words={words} psaReady={Boolean(process.env.PSA_API_TOKEN?.trim())} />
     </>
   );
 }

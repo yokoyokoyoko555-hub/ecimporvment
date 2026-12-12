@@ -9,6 +9,7 @@ import {
   specialProductSchema, toShopifyItem, type SpecialInput, type SpecialProduct,
 } from "@/lib/special-products";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
+import type { PsaLabel } from "@/lib/psa";
 import { loadSettings, saveFile } from "../shopify/browser";
 
 const DEPARTMENTS_KEY = "cardflow.special.departments";
@@ -53,7 +54,11 @@ async function request(url: string, method: string, body: unknown) {
   throw new Error(result?.error || "処理に失敗しました。時間をおいてやり直してください");
 }
 
-export function SpecialProducts({ initial, words }: { initial: SpecialProduct[]; words: Record<string, string> }) {
+export function SpecialProducts({ initial, words, psaReady }: {
+  initial: SpecialProduct[];
+  words: Record<string, string>;
+  psaReady: boolean;
+}) {
   const [products, setProducts] = useState(initial);
   const [form, setForm] = useState<Form>(emptyForm("psa"));
   const [editing, setEditing] = useState<SpecialProduct | null>(null);
@@ -64,6 +69,7 @@ export function SpecialProducts({ initial, words }: { initial: SpecialProduct[];
   const [busy, setBusy] = useState(false);
   const [formMessage, setFormMessage] = useState<{ error: boolean; text: string } | null>(null);
   const [exportMessage, setExportMessage] = useState<{ error: boolean; text: string } | null>(null);
+  const [label, setLabel] = useState<PsaLabel | null>(null);
   const first = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -100,6 +106,29 @@ export function SpecialProducts({ initial, words }: { initial: SpecialProduct[];
     });
   }
 
+  const cert = form.cert_number.normalize("NFKC").replace(/\s/g, "");
+
+  async function lookup() {
+    if (busy) return;
+    setBusy(true);
+    setLabel(null);
+    setFormMessage(null);
+    try {
+      const response = await fetch(`/api/special-products/psa/${encodeURIComponent(cert)}`);
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || "PSAで調べられませんでした");
+      const next = result as PsaLabel;
+      const names = next.found.card_number ? lookupNames(next.found.game ?? form.game, "psa", next.found.card_number) : null;
+      // 前のカードの内容が残らないように、わからなかった項目は空にする
+      set({ card_number: "", features: "", ...next.found, cert_number: cert, grade: next.grade, name: names?.[0] ?? "" });
+      setLabel(next);
+    } catch (error) {
+      setFormMessage({ error: true, text: message(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const preview = useMemo(() => {
     const parsed = specialProductSchema.safeParse(toInput(form));
     if (!parsed.success) return { ja: japaneseTitle(form), item: null, error: parsed.error.issues[0]?.message };
@@ -129,6 +158,7 @@ export function SpecialProducts({ initial, words }: { initial: SpecialProduct[];
       // 続けて登録しやすいように、ゲーム・言語・グレードは残す
       setForm({ ...emptyForm(form.kind), game: form.game, language: form.language, grade: form.grade, box_type: form.box_type });
       setEditing(null);
+      setLabel(null);
       first.current?.focus();
     } catch (error) {
       setFormMessage({ error: true, text: message(error) });
@@ -155,6 +185,7 @@ export function SpecialProducts({ initial, words }: { initial: SpecialProduct[];
   function startNew(kind: "psa" | "box") {
     setEditing(null);
     setForm(emptyForm(kind));
+    setLabel(null);
     setFormMessage(null);
   }
 
@@ -237,6 +268,19 @@ export function SpecialProducts({ initial, words }: { initial: SpecialProduct[];
           )}
         </div>
         <form className="shopifyBody" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+          {isPsa && (
+            <div className="shopifyActions">
+              <button type="button" className="button secondary" disabled={busy || !psaReady || !cert} onClick={() => void lookup()}>鑑定番号をPSAで調べる</button>
+              <span className="subtitle">{psaReady ? "鑑定番号を入れて押すと、グレードや型番が入ります（無料の鍵は1日100回まで）。" : "PSAの鍵（PSA_API_TOKEN）を設定すると使えます。"}</span>
+            </div>
+          )}
+          {label && label.cert === cert && (
+            <div className="specialPreview">
+              <div><b>PSAのラベル</b>{label.text}</div>
+              {[...label.notes, label.grade && label.grade !== form.grade ? `グレードがPSAの記録（${label.grade}）と違います` : ""].filter(Boolean)
+                .map((note) => <div key={note} className="warning">確認: {note}</div>)}
+            </div>
+          )}
           <div className="shopifyFields">
             {isPsa ? (
               <>
@@ -368,7 +412,7 @@ export function SpecialProducts({ initial, words }: { initial: SpecialProduct[];
                           <div className="rowButtons">
                             <button
                               type="button" className="button secondary"
-                              onClick={() => { setEditing(product); setForm(toForm(product)); setFormMessage(null); window.scrollTo({ top: 0 }); }}
+                              onClick={() => { setEditing(product); setForm(toForm(product)); setLabel(null); setFormMessage(null); window.scrollTo({ top: 0 }); }}
                             >直す</button>
                             <button type="button" className="button secondary" disabled={busy} onClick={() => void remove(product)}>消す</button>
                           </div>

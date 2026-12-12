@@ -5,6 +5,7 @@
 .special .shopifyFields input:not([type=checkbox]),.special .shopifyFields select{width:100%}
 .specialPreview{display:grid;gap:4px;background:#f0f4f2;border-radius:9px;padding:12px 14px;font-size:14px;overflow-wrap:anywhere}
 .specialPreview b{color:var(--muted);font-size:12px;margin-right:8px}
+.specialPreview .warning{color:#8b5013}
 .special .shopifyTable td:nth-child(3){min-width:300px}
 .special .state{white-space:nowrap;font-size:12px}
 .special .rowButtons{display:flex;gap:6px}

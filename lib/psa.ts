@@ -1,0 +1,95 @@
+import { ONEPIECE_NAMES } from "./onepiece-names";
+import { normalizeWord } from "./shopify-csv";
+import type { SpecialInput } from "./special-products";
+
+// PSA 公式 API（https://www.psacard.com/publicapi/documentation）。鑑定番号からラベルの内容を調べる
+
+const ENDPOINT = "https://api.psacard.com/publicapi/cert/GetByCertNumber/";
+
+export type PsaLabel = {
+  cert: string;
+  text: string; // ケースのラベルと見比べるための文
+  grade: string; // 数字で読めないとき（Authentic など）は空
+  found: Partial<Pick<SpecialInput, "game" | "language" | "card_number" | "features">>;
+  notes: string[];
+};
+
+export class PsaError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+const GAMES: [RegExp, SpecialInput["game"]][] = [
+  [/ONE PIECE/, "ワンピースカード"], [/POK[EÉ]MON/, "ポケモンカード"], [/DRAGON BALL/, "ドラゴンボール"],
+  [/DIGIMON/, "デジモンカードゲーム"], [/YU-?GI-?OH/, "遊戯王"], [/LORCANA/, "ディズニー・ロルカナ"],
+];
+const nameKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** PSA の応答を、登録画面の項目に直す。言い切れない項目は入れずに notes で知らせる */
+export function readPsaResponse(body: unknown, cert: string): PsaLabel {
+  const response = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const data = response.PSACert && typeof response.PSACert === "object" ? (response.PSACert as Record<string, unknown>) : null;
+  if (response.IsValidRequest === false) throw new PsaError("鑑定番号の形が正しくありません", 404);
+  if (!data) {
+    if (/no data found/i.test(String(response.ServerMessage))) throw new PsaError("この鑑定番号はPSAに見つかりません。番号を確認してください", 404);
+    throw new PsaError("PSAの応答を読めませんでした。手で入力してください", 502);
+  }
+  const get = (key: string) => normalizeWord(data[key] ?? "").toUpperCase();
+  // 違う番号の内容を入れないように、返ってきた番号を確かめる
+  if (get("CertNumber").replace(/^0+/, "") !== cert.replace(/^0+/, ""))
+    throw new PsaError("PSAから違う鑑定番号の内容が返りました。手で入力してください", 502);
+
+  const [year, brand, number, subject, variety] = ["Year", "Brand", "CardNumber", "Subject", "Variety"].map(get);
+  const gradeText = get("CardGrade") || get("GradeDescription");
+  const grade = gradeText.match(/(?:^|\s)(10|[1-9](?:\.5)?)$/)?.[1] ?? "";
+  const found: PsaLabel["found"] = {};
+  const notes: string[] = [];
+  if (!grade) notes.push(`グレードを数字で読めません（${gradeText || "空"}）`);
+
+  const game = GAMES.find(([pattern]) => pattern.test(brand))?.[1];
+  if (game) found.game = game;
+  else notes.push("ゲームを選んでください");
+  if (/JAPANESE/.test(brand)) found.language = "ja";
+  else if (/CHINESE/.test(brand)) found.language = "zh";
+  else if (/KOREAN/.test(brand)) found.language = "ko";
+  else {
+    found.language = "en";
+    notes.push("ラベルに言語がないので英語版にしました。現物を確認してください");
+  }
+
+  if (game === "ワンピースカード") {
+    const set = brand.match(/\b(OP|ST|EB|PRB)-?(\d{2})(?!\d)/);
+    const candidate = /^[A-Z]+\d*-\d{3}$/.test(number) ? number
+      : set && /^\d{1,3}$/.test(number) ? `${set[1]}${set[2]}-${number.padStart(3, "0")}` : "";
+    const official = ONEPIECE_NAMES[candidate];
+    // 別の弾の番号を持つ再録カードがあるので、公式の英語名とラベルの名前が合うときだけ使う
+    const [left, right] = [nameKey(official?.[1] ?? ""), nameKey(subject)];
+    if (left && right && (left.includes(right) || right.includes(left))) found.card_number = candidate;
+    else notes.push("型番を決められません。カードを見て入力してください");
+  } else if (number) found.card_number = number;
+
+  if (variety === "ALTERNATE ART") found.features = "パラレル";
+  else if (variety) notes.push(`特徴を入力してください（PSAの表記: ${variety}）`);
+
+  return { cert, text: [year, brand, number && `#${number}`, subject, variety, gradeText].filter(Boolean).join(" "), grade, found, notes };
+}
+
+/** PSA に問い合わせる。送るのは鑑定番号だけ */
+export async function lookupPsaCert(cert: string, token: string, request: typeof fetch = fetch) {
+  let response: Response;
+  try {
+    response = await request(ENDPOINT + cert, {
+      headers: { Authorization: `bearer ${token}`, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new PsaError("PSAにつながりません。時間をおいてやり直すか、手で入力してください", 502);
+  }
+  if (response.status === 429) throw new PsaError("PSAに問い合わせできる回数（無料は1日100回）を超えました。手で入力してください", 429);
+  if (response.status === 204) throw new PsaError("この鑑定番号はPSAに見つかりません。番号を確認してください", 404);
+  // PSA は鍵が違うときも 500 を返す
+  if (!response.ok) throw new PsaError(`PSAがエラーを返しました（${response.status}）。続くときは PSA_API_TOKEN の鍵を確認してください`, 502);
+  return readPsaResponse(await response.json().catch(() => null), cert);
+}
