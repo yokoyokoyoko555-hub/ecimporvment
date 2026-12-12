@@ -124,11 +124,20 @@ test("海外版を日本語版と書かない", () => {
     assert.ok(!item.missing.some((word) => word.endsWith("版")));
   }
   const asia = convert("たしぎ 【パラレル】【Asia】【黒】【OP02-105】");
-  assert.match(asia.title, /- Asia Version /);
-  for (const item of [asia, convert("ナミ【OP01-016】", "海外版")]) {
-    assert.doesNotMatch(item.title + item.tags + item.description, /Japanese|Language:/);
-    assert.ok(item.warnings.some((warning) => warning.includes("言語")));
+  assert.match(asia.title, /- Japanese Asia Version /);
+  for (const item of [asia, convert("ペローナ 【ASIA版】【黒】【OP15-090】", "海外版")]) {
+    assert.match(item.description, /Language:<\/strong> Japanese</);
+    assert.ok(!item.warnings.some((warning) => warning.includes("言語")));
   }
+  const overseas = convert("ナミ【OP01-016】", "海外版");
+  assert.doesNotMatch(overseas.title + overseas.tags + overseas.description, /Japanese|Language:/);
+  assert.ok(overseas.warnings.some((warning) => warning.includes("言語")));
+});
+
+test("かっこの中にかっこがある特徴も読める", () => {
+  const convert = (name: string) => run([`9,${name},ワンピースカード,,X-1,300,2,表示,a.jpg,`])[0];
+  assert.equal(convert("ロキ 【(天野)SP】【黒】【OP17-119】").title, "Loki OP17-119 SP Yoshitaka Amano Art - Japanese One Piece Card Game");
+  assert.equal(convert("カイドウ 【パラレル(バキ)】【紫】【OP17-062】").title, "Kaido OP17-062 Parallel Baki - Japanese One Piece Card Game");
 });
 
 test("PSAの等級が商品名に入る", () => {

@@ -153,12 +153,15 @@ const LANGUAGES: [RegExp, string][] = [
   [/韓国語?版/, "Korean"],
 ];
 const LANGUAGE_MARK = /^(?:英語版|中国語?版|韓国語?版|ASIA版|Asia)$/i;
+const ASIA_MARK = /^ASIA版?$/i;
 
+// アジア版（【ASIA版】【Asia】）のカードは日本語で書かれている（2026-12-13 確認）。
 // 日本語版と言い切れないときは空にして、人に確認してもらう
 function cardLanguage(marks: string[], text: string) {
   const found = LANGUAGES.find(([pattern]) => marks.some((mark) => pattern.test(mark)));
   if (found) return found[1];
-  return marks.some((mark) => LANGUAGE_MARK.test(mark)) || /海外版/.test(text) ? "" : "Japanese";
+  if (marks.some((mark) => ASIA_MARK.test(mark))) return "Japanese";
+  return /海外版/.test(text) ? "" : "Japanese";
 }
 
 export function parseProductName(raw: string) {
@@ -176,6 +179,8 @@ export function parseProductName(raw: string) {
   const grade = name.match(/PSA\s*(\d{1,2}(?:\.5)?)/i)?.[1] || "";
   const cardNumber = (name.match(CARD_NUMBER)?.[0] || "").toUpperCase();
   const marks: string[] = [];
+  // 「【(天野)SP】」のようにかっこの中にかっこがあるときは、先に分ける
+  name = name.replace(/【([^】]*)\(([^)】]*)\)([^】]*)】/g, "【$1$3】【$2】");
   const base = name.replace(/[【\[〔{(]([^】\]〕})]*)[】\]〕})]/g, (_, inner: string) => {
     marks.push(...inner.split(/[/／]/));
     return " ";
@@ -199,7 +204,7 @@ export function parseProductName(raw: string) {
     base: clean(base),
     marks: words.filter((mark) => !LANGUAGE_MARK.test(mark)),
     language: cardLanguage(words, name),
-    asia: words.some((mark) => /^ASIA版?$/i.test(mark)),
+    asia: words.some((mark) => ASIA_MARK.test(mark)),
     condition,
     damaged,
     grade,
@@ -309,8 +314,8 @@ function convertRow(
   const parsed = parseProductName(row["商品名"]);
   const missing = new Set<string>();
   const overseas = /海外版/.test(`${row["カテゴリ"]} ${row["サブカテゴリ"]}`);
-  const language = overseas && parsed.language === "Japanese" ? "" : parsed.language;
-  const version = language || (parsed.asia ? "Asia Version" : "");
+  const language = overseas && !parsed.asia && parsed.language === "Japanese" ? "" : parsed.language;
+  const version = parsed.asia && language === "Japanese" ? "Japanese Asia Version" : language;
   const code = row["型番/品番"];
   const kind = edit.kind || parsed.kind;
   const damaged = parsed.damaged || /dmg$/i.test(code);
