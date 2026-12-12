@@ -1,0 +1,28 @@
+.shopify{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+.shopifyBody{padding:22px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.shopifyBody p{margin:0}
+.shopifyBody input:not([type=checkbox]):not([type=file]),.shopifyBody select{border:1px solid #cfd8d4;border-radius:9px;padding:9px 11px;font:inherit;font-size:14px;background:white;max-width:100%}
+.shopifyDrop{display:grid;gap:12px;justify-items:center;border:2px dashed #cfd8d4;border-radius:12px;padding:28px;text-align:center}
+.shopifyError{color:#b3261e;font-weight:700}
+.shopify fieldset{border:0;padding:0;margin:0;min-width:0}
+.shopify legend{font-weight:700;font-size:14px;padding:0;margin-bottom:8px}
+.shopifyFields{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px 16px;align-items:end}
+.shopifyFields label{display:grid;gap:5px;font-size:13px;color:var(--muted)}
+.shopifyFields .shopifyCheck{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px;min-height:40px}
+.shopifyWords{display:grid;gap:8px;max-height:360px;overflow:auto}
+.shopifyWords label{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center;font-size:14px}
+.shopifyActions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.shopify .button:disabled{opacity:.45;cursor:default}
+.shopifyFileButton input{position:absolute;width:1px;height:1px;opacity:0}
+.shopifyFileButton:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.shopifySummary{font-weight:700}
+.shopifyTable{overflow:auto;max-height:640px;border:1px solid var(--line);border-radius:9px}
+.shopifyTable table{border-collapse:collapse;width:100%;font-size:13px}
+.shopifyTable th{position:sticky;top:0;background:#f0f4f2;color:var(--muted);font-size:12px;white-space:nowrap;z-index:1}
+.shopifyTable th,.shopifyTable td{text-align:left;padding:9px 10px;border-bottom:1px solid #edf0ef;vertical-align:top}
+.shopifyTable td:nth-child(3){min-width:340px}
+.shopifyTable td:nth-child(3) input{width:100%}
+.shopifyTable small{display:block;color:var(--muted);margin-top:4px}
+.shopifyTable .number{white-space:nowrap;text-align:right}
+.shopifyTable .warning{color:#8b5013;font-size:12px;min-width:150px}
+.shopifyTable .off{opacity:.55}

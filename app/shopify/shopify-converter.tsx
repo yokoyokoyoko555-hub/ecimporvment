@@ -1,0 +1,443 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  buildShopifyCsv,
+  buildTranslationCsv,
+  convertToShopify,
+  decodeCsv,
+  DEFAULT_SHOPIFY_SETTINGS,
+  hasJapanese,
+  KINDS,
+  missingWords,
+  normalizeWord,
+  parseTranslationCsv,
+  readOchanokoRows,
+  type Edit,
+  type Kind,
+  type OchanokoRow,
+  type ShopifyItem,
+  type ShopifySettings,
+} from "@/lib/shopify-csv";
+
+const STORAGE_KEY = "cardflow.shopify.settings";
+const PER_PAGE = 100;
+
+type Key = keyof ShopifySettings;
+type Field = [Key, string, "number" | "text" | "check" | Record<string, string>];
+const FIELDS: [string, Field[]][] = [
+  ["価格", [
+    ["currency", "Shopifyの店の通貨", { JPY: "日本円", USD: "米ドル", EUR: "ユーロ" }],
+    ["rate", "1通貨が何円か（日本円なら1）", "number"],
+    ["markup", "上乗せ（％）", "number"],
+    ["rounding", "切り上げの単位", "number"],
+    ["minPrice", "出品する最低価格（海外価格）", "number"],
+    ["exTax", "消費税10％を除いてから計算する", "check"],
+  ]],
+  ["在庫", [
+    ["keepBack", "国内に残す枚数", "number"],
+    ["maxQty", "海外に出す上限（1商品あたり）", "number"],
+  ]],
+  ["書き出さない商品", [
+    ["skipZero", "海外に出す在庫がない", "check"],
+    ["skipHidden", "おちゃのこで非公開・準備中", "check"],
+    ["skipDamaged", "傷あり", "check"],
+  ]],
+  ["重さ（g、梱包材込み。おちゃのこに重さがない場合に使う）", [
+    ["wSingle", "シングル", "number"],
+    ["wBox", "BOX", "number"],
+    ["wPsa", "PSA", "number"],
+    ["wOther", "その他", "number"],
+  ]],
+  ["状態の英語表記（シングル）", [
+    ["condA", "A", "text"],
+    ["condAm", "A-", "text"],
+    ["condB", "B", "text"],
+    ["condC", "C", "text"],
+  ]],
+  ["Shopify", [
+    ["status", "取り込んだときの状態", { draft: "下書き（おすすめ）", active: "すぐ公開" }],
+    ["vendor", "販売元の名前", "text"],
+  ]],
+];
+
+function loadSettings(): ShopifySettings {
+  const settings = { ...DEFAULT_SHOPIFY_SETTINGS };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") as Record<string, unknown>;
+    for (const key of Object.keys(settings) as Key[])
+      if (typeof saved[key] === typeof settings[key]) Object.assign(settings, { [key]: saved[key] });
+  } catch {
+    // 読めないときは初期値を使う
+  }
+  return settings;
+}
+
+function saveFile(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : "処理に失敗しました");
+
+/** 入力中は自由に打てて、確定（フォーカスを外す・Enter）したときだけ値を渡す入力欄 */
+function CommitInput({ value, onCommit, ...rest }: {
+  value: string;
+  onCommit: (value: string) => boolean | void;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onBlur">) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      {...rest}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && event.currentTarget.blur()}
+      onBlur={() => {
+        if (draft !== value && onCommit(draft) === false) setDraft(value);
+      }}
+    />
+  );
+}
+
+export function ShopifyConverter({ initialWords }: { initialWords: Record<string, string> }) {
+  const [settings, setSettings] = useState<ShopifySettings>(DEFAULT_SHOPIFY_SETTINGS);
+  const [words, setWords] = useState(initialWords);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [rows, setRows] = useState<OchanokoRow[]>([]);
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [loaded, setLoaded] = useState<{ error: boolean; text: string } | null>(null);
+  const [dictMessage, setDictMessage] = useState<{ error: boolean; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState("");
+  const [search, setSearch] = useState("");
+  const [kindFilter, setKindFilter] = useState("");
+  const [stateFilter, setStateFilter] = useState("");
+  const [page, setPage] = useState(0);
+
+  useEffect(() => setSettings(loadSettings()), []);
+
+  function changeSettings(change: Partial<ShopifySettings>) {
+    const next = { ...settings, ...change };
+    setSettings(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // 保存できなくても変換はできる
+    }
+  }
+
+  function commitNumber(key: Key, text: string) {
+    const value = Number(text);
+    if (text.trim() === "" || !(value >= 0) || ((key === "rate" || key === "rounding") && value === 0)) return false;
+    changeSettings({ [key]: value });
+  }
+
+  function changeCurrency(currency: string) {
+    // 通貨に合わないレートと切り上げ単位を残さない
+    changeSettings(
+      currency === "JPY"
+        ? { currency, rate: 1, rounding: 10 }
+        : { currency, rate: settings.rate === 1 ? 150 : settings.rate, rounding: 0.5 },
+    );
+  }
+
+  const items = useMemo(() => convertToShopify(rows, settings, words, edits), [rows, settings, words, edits]);
+  const missing = useMemo(() => missingWords(items), [items]);
+  const included = items.filter((item) => item.include);
+  const visible = useMemo(() => {
+    const query = normalizeWord(search).toLowerCase();
+    return items.filter(
+      (item) =>
+        (!query || normalizeWord(`${item.ja} ${item.title} ${item.code}`).toLowerCase().includes(query)) &&
+        (!kindFilter || item.kind === kindFilter) &&
+        (!stateFilter ||
+          (stateFilter === "on" ? item.include : stateFilter === "off" ? !item.include : item.include && item.warnings.length > 0)),
+    );
+  }, [items, search, kindFilter, stateFilter]);
+  const pages = Math.max(1, Math.ceil(visible.length / PER_PAGE));
+  const currentPage = Math.min(page, pages - 1);
+
+  const edit = (item: ShopifyItem, change: Edit) =>
+    setEdits((current) => ({ ...current, [item.key]: { ...current[item.key], ...change } }));
+
+  const editVisible = (include: boolean) =>
+    setEdits((current) => {
+      const next = { ...current };
+      for (const item of visible) if (item.canInclude) next[item.key] = { ...next[item.key], include };
+      return next;
+    });
+
+  async function loadFiles(files: File[]) {
+    if (!files.length) return;
+    setLoaded({ error: false, text: "読み込んでいます…" });
+    try {
+      const next: OchanokoRow[] = [];
+      for (const file of files) {
+        try {
+          for (const row of readOchanokoRows(decodeCsv(new Uint8Array(await file.arrayBuffer())))) next.push(row);
+        } catch (error) {
+          throw new Error(`${file.name}: ${errorText(error)}`);
+        }
+      }
+      if (!next.length) throw new Error("商品が1件もありません");
+      setRows(next);
+      setEdits({});
+      setPage(0);
+      setResult("");
+      setLoaded({
+        error: false,
+        text: `${files.map((file) => file.name).join("、")} から ${next.length.toLocaleString()}商品を読み込みました。`,
+      });
+    } catch (error) {
+      setLoaded({ error: true, text: errorText(error) });
+    }
+  }
+
+  async function saveWords(next: Record<string, string>) {
+    const count = Object.keys(next).length;
+    if (!count || saving) return;
+    setSaving(true);
+    setDictMessage(null);
+    try {
+      const response = await fetch("/api/shopify-translations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ words: next }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error || "訳を保存できませんでした");
+      }
+      setWords((current) => ({ ...current, ...next }));
+      setDrafts({});
+      setDictMessage({ error: false, text: `${count.toLocaleString()}語を保存しました。` });
+    } catch (error) {
+      setDictMessage({ error: true, text: errorText(error) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function importWords(file: File | undefined) {
+    if (!file) return;
+    try {
+      const next = parseTranslationCsv(decodeCsv(new Uint8Array(await file.arrayBuffer())));
+      if (!Object.keys(next).length) throw new Error("英語が入っている行がありません");
+      await saveWords(next);
+    } catch (error) {
+      setDictMessage({ error: true, text: errorText(error) });
+    }
+  }
+
+  function download() {
+    const japanese = included.filter((item) => hasJapanese(item.title)).length;
+    const empty = included.filter((item) => item.qty <= 0).length;
+    const notes = [
+      japanese ? `商品名に日本語が残っている商品: ${japanese}件` : "",
+      empty ? `在庫が0の商品: ${empty}件` : "",
+    ].filter(Boolean);
+    if (notes.length && !confirm(`${notes.join("\n")}\n\nこのまま書き出しますか？`)) return;
+    const day = new Date().toLocaleDateString("sv-SE").replace(/-/g, "");
+    saveFile(`shopify-products-${day}.csv`, buildShopifyCsv(items, settings));
+    setResult(`${included.length.toLocaleString()}商品を書き出しました。`);
+  }
+
+  const filledDrafts = Object.fromEntries(
+    Object.entries(drafts).map(([ja, en]) => [ja, en.trim()]).filter(([, en]) => en),
+  );
+
+  return (
+    <div className="shopify">
+      <section className="panel">
+        <div className="panelHeader"><h2>1. おちゃのこの商品CSVを選ぶ</h2></div>
+        <div className="shopifyBody">
+          <label
+            className="shopifyDrop"
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              void loadFiles([...event.dataTransfer.files]);
+            }}
+          >
+            ここにCSVを置くか、ファイルを選んでください（複数可）
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              multiple
+              onChange={(event) => {
+                void loadFiles([...(event.target.files || [])]);
+                event.target.value = "";
+              }}
+            />
+          </label>
+          {loaded && <p role="status" className={loaded.error ? "shopifyError" : undefined}>{loaded.text}</p>}
+          <p className="subtitle">商品CSVはこのパソコンの中だけで処理します。おちゃのこや登録済みの商品は変わりません。</p>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panelHeader">
+          <h2>2. 変換の設定</h2>
+          <button type="button" className="button secondary" onClick={() => changeSettings(DEFAULT_SHOPIFY_SETTINGS)}>初期値に戻す</button>
+        </div>
+        <div className="shopifyBody">
+          {FIELDS.map(([legend, fields]) => (
+            <fieldset key={legend}>
+              <legend>{legend}</legend>
+              <div className="shopifyFields">
+                {fields.map(([key, label, type]) =>
+                  type === "check" ? (
+                    <label key={key} className="shopifyCheck">
+                      <input type="checkbox" checked={Boolean(settings[key])} onChange={(event) => changeSettings({ [key]: event.target.checked })} />
+                      {label}
+                    </label>
+                  ) : (
+                    <label key={key}>
+                      {label}
+                      {typeof type === "object" ? (
+                        <select
+                          name={key}
+                          value={String(settings[key])}
+                          onChange={(event) => key === "currency" ? changeCurrency(event.target.value) : changeSettings({ [key]: event.target.value })}
+                        >
+                          {Object.entries(type).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                        </select>
+                      ) : (
+                        <CommitInput
+                          name={key}
+                          type={type}
+                          min={type === "number" ? 0 : undefined}
+                          step="any"
+                          value={String(settings[key])}
+                          onCommit={(value) => type === "number" ? commitNumber(key, value) : changeSettings({ [key]: value.trim() })}
+                        />
+                      )}
+                    </label>
+                  ),
+                )}
+              </div>
+            </fieldset>
+          ))}
+          {settings.currency !== "JPY" && (
+            <p className="notice">為替は自動で取りません。「1通貨が何円か」を、その日のレートに直してください。</p>
+          )}
+        </div>
+      </section>
+
+      {rows.length > 0 && (
+        <>
+          <section className="panel">
+            <div className="panelHeader"><h2>3. 英語にできなかった言葉（{missing.length.toLocaleString()}語）</h2></div>
+            <div className="shopifyBody">
+              <p className="subtitle">英語を入れて保存すると、同じ言葉を使う商品すべてに反映されます。保存した訳は全員で共有します。</p>
+              {missing.length > 0 && (
+                <div className="shopifyWords">
+                  {missing.slice(0, 200).map(([word, count]) => (
+                    <label key={word}>
+                      <span>{word}（{count}商品）</span>
+                      <input
+                        type="text"
+                        maxLength={200}
+                        placeholder="英語"
+                        value={drafts[word] || ""}
+                        onChange={(event) => setDrafts((current) => ({ ...current, [word]: event.target.value }))}
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+              {missing.length > 200 && <p className="subtitle">多い順に200語を表示しています。残りはCSVでまとめて登録できます。</p>}
+              <div className="shopifyActions">
+                <button type="button" className="button" disabled={saving || !Object.keys(filledDrafts).length} onClick={() => void saveWords(filledDrafts)}>
+                  {saving ? "保存中…" : "訳を保存"}
+                </button>
+                <button type="button" className="button secondary" onClick={() => saveFile("翻訳辞書.csv", buildTranslationCsv(words, missing.map(([word]) => word)))}>
+                  辞書をCSVで保存（未翻訳も含む）
+                </button>
+                <label className="button secondary shopifyFileButton">
+                  辞書CSVを読み込む
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    disabled={saving}
+                    onChange={(event) => {
+                      void importWords(event.target.files?.[0]);
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
+              {dictMessage && <p role="status" className={dictMessage.error ? "shopifyError" : undefined}>{dictMessage.text}</p>}
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panelHeader"><h2>4. 確認して書き出す</h2></div>
+            <div className="shopifyBody">
+              <div className="shopifyActions">
+                <input type="search" aria-label="絞り込み" placeholder="商品名・型番で絞り込む" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
+                <select aria-label="種類" value={kindFilter} onChange={(event) => { setKindFilter(event.target.value); setPage(0); }}>
+                  <option value="">すべての種類</option>
+                  {Object.entries(KINDS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                </select>
+                <select aria-label="表示する商品" value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(0); }}>
+                  <option value="">すべて</option>
+                  <option value="on">書き出す商品</option>
+                  <option value="off">書き出さない商品</option>
+                  <option value="warn">要確認の商品</option>
+                </select>
+                <button type="button" className="button secondary" onClick={() => editVisible(true)}>絞り込み結果を全部選ぶ</button>
+                <button type="button" className="button secondary" onClick={() => editVisible(false)}>全部外す</button>
+              </div>
+              <p role="status" className="shopifySummary">
+                {items.length.toLocaleString()}商品のうち {included.length.toLocaleString()}商品を書き出します。要確認は {included.filter((item) => item.warnings.length).length.toLocaleString()}商品です。
+              </p>
+              <div className="shopifyTable">
+                <table>
+                  <thead>
+                    <tr><th>出す</th><th>種類</th><th>英語の商品名（直せます）</th><th>型番</th><th>元の価格</th><th>海外価格</th><th>在庫 → 海外</th><th>重さ</th><th>確認</th></tr>
+                  </thead>
+                  <tbody>
+                    {visible.slice(currentPage * PER_PAGE, (currentPage + 1) * PER_PAGE).map((item, index) => (
+                      <tr key={`${item.key}:${currentPage * PER_PAGE + index}`} className={item.include ? undefined : "off"}>
+                        <td><input type="checkbox" aria-label={`${item.ja} を書き出す`} checked={item.include} disabled={!item.canInclude} onChange={(event) => edit(item, { include: event.target.checked })} /></td>
+                        <td>
+                          <select aria-label="種類" value={item.kind} onChange={(event) => edit(item, { kind: event.target.value as Kind })}>
+                            {Object.entries(KINDS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                          </select>
+                        </td>
+                        <td><CommitInput type="text" aria-label="英語の商品名" value={item.title} onCommit={(title) => edit(item, { title: title.trim() })} /><small>{item.ja}</small></td>
+                        <td>{item.code}</td>
+                        <td className="number">{item.yen === null ? "-" : `${item.yen.toLocaleString()}円`}</td>
+                        <td className="number">{item.price ? `${Number(item.price).toLocaleString()} ${settings.currency}` : "-"}</td>
+                        <td className="number">{item.stock ?? "?"} → {item.qty}</td>
+                        <td className="number">{item.weight}g</td>
+                        <td className="warning">{[!item.include && item.skip ? `対象外: ${item.skip}` : "", ...item.warnings].filter(Boolean).join(" / ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="shopifyActions">
+                <button type="button" className="button secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>前へ</button>
+                <span>{currentPage + 1} / {pages}ページ（{visible.length.toLocaleString()}商品）</span>
+                <button type="button" className="button secondary" disabled={currentPage >= pages - 1} onClick={() => setPage(currentPage + 1)}>次へ</button>
+              </div>
+              <div className="shopifyActions">
+                <button type="button" className="button" disabled={!included.length} onClick={download}>Shopify用CSVを書き出す</button>
+                <span role="status">{result}</span>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
