@@ -4,8 +4,8 @@ import iconv from "iconv-lite";
 import { parseCsvRows } from "../lib/legacy-csv";
 import { ONEPIECE_NAMES } from "../lib/onepiece-names";
 import {
-  buildShopifyCsv, buildTranslationCsv, changeEdit, convertPrice, convertToShopify, decodeCsv,
-  DEFAULT_SHOPIFY_SETTINGS as DEFAULTS, missingWords, parseProductName, parseTranslationCsv,
+  buildCustomsCsv, buildShopifyCsv, buildTranslationCsv, changeEdit, convertPrice, convertToShopify, decodeCsv,
+  DEFAULT_SHOPIFY_SETTINGS as DEFAULTS, missingWords, normalizeHsCode, parseProductName, parseTranslationCsv,
   readOchanokoRows, SHOPIFY_HEADERS, type Edit, type ShopifySettings,
 } from "../lib/shopify-csv";
 
@@ -206,6 +206,26 @@ test("ShopifyのCSVは列数がそろい、2枚目の写真は次の行に入る
   assert.equal(rows[1][column("Status")], "draft");
   assert.deepEqual([rows[2][0], rows[2][column("Image position")]], ["", "2"]);
   assert.ok(!rows[1][column("Description")].includes("<b>"));
+});
+
+test("税関用のCSVに原産国とHSコードを入れる", () => {
+  const settings = { ...DEFAULTS, hsCode: "1234.56" };
+  const items = run([
+    "1,ナミ 【OP01-016】,ワンピースカード,,A,100,5,表示,a.jpg,",
+    "2,ナミ 【英語版】【OP01-016】,ワンピースカード,,B,100,5,表示,a.jpg,",
+    "3,オフィシャルスリーブ,ワンピースカード,,C,100,5,表示,a.jpg,",
+    "4,ナミ 【OP01-016】,ワンピースカード,,D,100,0,表示,a.jpg,",
+  ]);
+  const { csv, missing, count } = buildCustomsCsv(items, settings);
+  const [header, ...rows] = parseCsvRows(csv);
+  const pick = (row: string[]) => ["Handle", "Option1 Value", "COO", "HS Code"].map((name) => row[header.indexOf(name)]);
+  // 日本語版以外の原産国、カード以外の番号は決めつけない。書き出さない商品は入れない
+  assert.deepEqual(rows.map(pick), [["a-1", "Default Title", "JP", "1234.56"], ["b-2", "Default Title", "", "1234.56"]]);
+  assert.deepEqual([missing, count], [{ hsCode: 1, origin: 2 }, 2]);
+  assert.deepEqual(
+    ["123456", "1234.56", " 1234.56.789 ", "", "1234", "カード"].map(normalizeHsCode),
+    ["1234.56", "1234.56", "1234.56.789", "", null, null],
+  );
 });
 
 test("CP932とUTF-8を読み、違うCSVや途中で切れたCSVは断る", () => {

@@ -17,6 +17,12 @@ export const SHOPIFY_HEADERS = [
   "Product image URL", "Image position", "Image alt text",
 ] as const;
 
+// 原産国と HS コードは商品CSVでは入らないので、「設定 → 税金と関税」で取り込む別のCSVにする（2026-12-12 確認）
+export const CUSTOMS_HEADERS = [
+  "Handle", "Title", "SKU", "Option1 Name", "Option1 Value",
+  "Option2 Name", "Option2 Value", "Option3 Name", "Option3 Value", "COO", "HS Code",
+] as const;
+
 export const KINDS = { single: "シングル", box: "BOX", psa: "PSA", other: "その他" } as const;
 export type Kind = keyof typeof KINDS;
 
@@ -46,6 +52,9 @@ export const DEFAULT_SHOPIFY_SETTINGS = {
   wBox: 400,
   wPsa: 120,
   wOther: 100,
+  // 税関の書類に使う。番号は過去のインボイスか通関に詳しい人に確かめてから入れるので、最初は空
+  hsCode: "",
+  origin: "JP",
   // 国内サイトの状態表記（https://torecabinks.ocnk.net/page/1）に合わせる。今使っているのは A と A- だけ
   condA: "A (May have small scratches or whitening)",
   condAm: "A- (Several scratches or whitening)",
@@ -73,6 +82,7 @@ export type ShopifyItem = {
   yen: number | null;
   stock: number | null;
   qty: number;
+  language: string;
   weight: number;
   tags: string;
   description: string;
@@ -385,7 +395,7 @@ function convertRow(
     "<p>Ships from Japan with tracking. Import duties and taxes are the responsibility of the buyer.</p>";
 
   return {
-    key, handle, code, ja: row["商品名"], kind, title, price, yen, stock, qty, weight, tags,
+    key, handle, code, language, ja: row["商品名"], kind, title, price, yen, stock, qty, weight, tags,
     description, images, edit, missing: [...missing], skip,
     warnings: warnings.filter((warning) => !isConfirmed(warning)),
     confirmed: warnings.filter(isConfirmed),
@@ -452,6 +462,30 @@ export function buildShopifyCsv(items: ShopifyItem[], settings: ShopifySettings)
     );
   }
   return lines.join("\n") + "\n";
+}
+
+/** HSコードとして読めれば、数字6桁以上を「9504.40」の形にそろえて返す。読めなければ null */
+export function normalizeHsCode(value: string) {
+  const digits = normalizeWord(value).replace(/[.\s-]/g, "");
+  if (!digits) return "";
+  return /^\d{6,13}$/.test(digits) ? digits.replace(/^(\d{4})(\d{2})(\d*)$/, (_, head, sub, rest) => `${head}.${sub}${rest && `.${rest}`}`) : null;
+}
+
+/** 書き出す商品の税関用CSV。決められない項目は空にして、件数を返す */
+export function buildCustomsCsv(items: ShopifyItem[], settings: ShopifySettings) {
+  const missing = { hsCode: 0, origin: 0 };
+  const lines = [csvLine([...CUSTOMS_HEADERS])];
+  for (const item of items) {
+    if (!item.include || !item.canInclude) continue;
+    // カード以外（スリーブなど）は番号が違い、日本語版以外は作られた国が違うことがある
+    const hsCode = item.kind === "other" ? "" : settings.hsCode;
+    const origin = item.kind !== "other" && item.language === "Japanese" ? settings.origin : "";
+    if (!hsCode) missing.hsCode += 1;
+    if (!origin) missing.origin += 1;
+    if (hsCode || origin)
+      lines.push(csvLine([item.handle, item.title, item.code, "Title", "Default Title", "", "", "", "", origin, hsCode]));
+  }
+  return { csv: lines.join("\n") + "\n", missing, count: lines.length - 1 };
 }
 
 export function missingWords(items: ShopifyItem[]) {

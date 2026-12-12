@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sendJson } from "@/lib/post-json";
 import {
+  buildCustomsCsv,
   buildShopifyCsv,
   buildTranslationCsv,
   changeEdit,
@@ -12,6 +13,7 @@ import {
   hasJapanese,
   KINDS,
   missingWords,
+  normalizeHsCode,
   normalizeWord,
   parseTranslationCsv,
   readOchanokoRows,
@@ -58,6 +60,10 @@ const FIELDS: [string, Field[]][] = [
   ["状態の英語表記（シングル）", [
     ["condA", "A", "text"],
     ["condAm", "A-", "text"],
+  ]],
+  ["税関（カード・BOX・PSA）", [
+    ["hsCode", "HSコード（6桁以上。例: 1234.56）", "text"],
+    ["origin", "日本語版の原産国（2文字の国コード）", "text"],
   ]],
   ["Shopify", [
     ["status", "取り込んだときの状態", { draft: "下書き（おすすめ）", active: "すぐ公開" }],
@@ -153,6 +159,18 @@ export function ShopifyConverter({ initialWords, initialEdits }: {
     const value = Number(text);
     if (text.trim() === "" || !(value >= 0) || ((key === "rate" || key === "rounding") && value === 0)) return false;
     changeSettings({ [key]: value });
+  }
+
+  function commitText(key: Key, text: string) {
+    const value = text.trim();
+    if (key === "hsCode") {
+      const hsCode = normalizeHsCode(value);
+      if (hsCode === null) return false;
+      changeSettings({ hsCode });
+    } else if (key === "origin") {
+      if (!/^([a-z]{2})?$/i.test(value)) return false;
+      changeSettings({ origin: value.toUpperCase() });
+    } else changeSettings({ [key]: value });
   }
 
   function changeCurrency(currency: string) {
@@ -280,6 +298,19 @@ export function ShopifyConverter({ initialWords, initialEdits }: {
     setResult(`${included.length.toLocaleString()}商品を書き出しました。`);
   }
 
+  function downloadCustoms() {
+    const { csv, missing: blank, count } = buildCustomsCsv(items, settings);
+    if (!count) return setResult("HSコードも原産国も決まっていないので、書き出す商品がありません。");
+    const notes = [
+      blank.hsCode ? `HSコードが空の商品: ${blank.hsCode}件` : "",
+      blank.origin ? `原産国が空の商品（日本語版以外など）: ${blank.origin}件` : "",
+    ].filter(Boolean);
+    if (notes.length && !confirm(`${notes.join("\n")}\n\n空のところは、Shopify の商品の画面で入れてください。\nこのまま書き出しますか？`)) return;
+    const day = new Date().toLocaleDateString("sv-SE").replace(/-/g, "");
+    saveFile(`shopify-customs-${day}.csv`, csv);
+    setResult(`税関用に${count.toLocaleString()}商品を書き出しました。`);
+  }
+
   const filledDrafts = Object.fromEntries(
     Object.entries(drafts).map(([ja, en]) => [ja, en.trim()]).filter(([, en]) => en),
   );
@@ -347,7 +378,7 @@ export function ShopifyConverter({ initialWords, initialEdits }: {
                           min={type === "number" ? 0 : undefined}
                           step="any"
                           value={String(settings[key])}
-                          onCommit={(value) => type === "number" ? commitNumber(key, value) : changeSettings({ [key]: value.trim() })}
+                          onCommit={(value) => type === "number" ? commitNumber(key, value) : commitText(key, value)}
                         />
                       )}
                     </label>
@@ -480,8 +511,10 @@ export function ShopifyConverter({ initialWords, initialEdits }: {
               </div>
               <div className="shopifyActions">
                 <button type="button" className="button" disabled={!included.length} onClick={download}>Shopify用CSVを書き出す</button>
+                <button type="button" className="button secondary" disabled={!included.length} onClick={downloadCustoms}>税関用CSVを書き出す</button>
                 <span role="status">{result}</span>
               </div>
+              <p className="subtitle">税関用CSV（原産国・HSコード）は、商品を取り込んだあとに、Shopify の「設定 → 税金と関税 → 税関情報」から取り込みます。</p>
             </div>
           </section>
         </>
