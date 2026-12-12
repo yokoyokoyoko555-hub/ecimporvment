@@ -1,0 +1,31 @@
+import { z } from "zod";
+
+export const PASSWORD_MIN = 10;
+
+export const loginIdSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9._-]{3,50}$/, "ログインIDは半角の英数字と . _ - で、3〜50文字にしてください");
+export const nameSchema = z.string().trim().min(1, "名前を入力してください").max(50, "名前は50文字までです");
+export const passwordSchema = z
+  .string()
+  .min(PASSWORD_MIN, `パスワードは${PASSWORD_MIN}文字以上にしてください`)
+  .max(128, "パスワードは128文字までです");
+
+/** ログイン後の移動先。外部のサイトへ飛ばされないように、このサイトの中だけを許す */
+export function safeNextPath(value: string | null | undefined) {
+  if (!value || !value.startsWith("/") || /[\\\u0000-\u001f]/.test(value)) return "/";
+  const base = "http://cardflow.invalid";
+  try {
+    const url = new URL(value, base);
+    if (url.origin !== base || url.pathname.startsWith("/login") || url.pathname.startsWith("/api/")) return "/";
+    return url.pathname + url.search;
+  } catch {
+    return "/";
+  }
+}
+
+const PUBLIC_PATHS = new Set(["/login", "/api/health", "/api/auth/login", "/api/auth/setup"]);
+/** ログインしていなくても開けるのは、ここに書いたものだけ */
+export const isPublicPath = (pathname: string) => PUBLIC_PATHS.has(pathname);

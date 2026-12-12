@@ -7,3 +7,7 @@
     align-self: start;
   }
 }
+
+.accountLinks{display:flex;gap:16px;margin-top:8px}
+.accountLinks a,.accountLinks button{color:#cad7d2;background:none;border:0;padding:4px 0;font:inherit;text-decoration:underline;cursor:pointer}
+.accountLinks a:hover,.accountLinks button:hover{color:#fff}

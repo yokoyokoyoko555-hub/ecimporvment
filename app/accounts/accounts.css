@@ -1,0 +1,9 @@
+.accounts{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+.accountTable{overflow:auto}
+.accountTable .stopped td{color:var(--muted)}
+.accountActions{display:flex;flex-wrap:wrap;gap:8px}
+.accountActions .button{padding:7px 12px;font-size:13px}
+.accountForm{padding:22px;display:grid;gap:16px;justify-items:start}
+.accountForm h3{margin:0;font-size:15px}
+.accountFields{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));width:100%}
+.accountForm p{margin:0}
