@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseCsvRows } from "../lib/legacy-csv";
 import { buildCustomsCsv, buildShopifyCsv, DEFAULT_SHOPIFY_SETTINGS } from "../lib/shopify-csv";
 import {
-  japaneseTitle, lookupNames, normalizeSetCode, specialProductSchema, suggestCode, toShopifyItem, toSmaregiRow,
+  japaneseTitle, lookupNames, normalizeSetCode, readImages, specialProductSchema, suggestCode, toShopifyItem, toSmaregiRow,
 } from "../lib/special-products";
 
 const base = { game: "ワンピースカード", language: "ja", price: 50000, overseas_price: null, cost: null, quantity: 1, weight: null, images: [] };
@@ -72,9 +72,12 @@ test("税関用CSVは日本語版だけ原産国を入れる", () => {
 
 test("入力のまちがいを止める", () => {
   const ok = { ...base, kind: "psa", code: "PSA-1", name: "ナミ", cert_number: "12345678", grade: "10" };
-  for (const change of [{ code: "PSA 1" }, { cert_number: "12A" }, { grade: "11" }, { quantity: 2 }, { price: 0 }, { images: ["http://a.jp/a.jpg"] }])
+  for (const change of [{ code: "PSA 1" }, { cert_number: "12A" }, { grade: "11" }, { quantity: 2 }, { price: 0 }, { images: ["http://a.jp/a.jpg"] }, { images: ["https://admin28.ocnk.net/admin/?go=image-manager"] }])
     assert.equal(specialProductSchema.safeParse({ ...ok, ...change }).success, false, JSON.stringify(change));
   assert.equal(specialProductSchema.safeParse(ok).success, true);
+  assert.deepEqual(readImages("psa 1.jpg\n\n https://example.com/b.png \nhttps://admin28.ocnk.net/admin/"), [
+    "https://torecabinks.ocnk.net/data/torecabinks/product/psa%201.jpg", "https://example.com/b.png", "https://admin28.ocnk.net/admin/",
+  ]);
   assert.deepEqual(lookupNames("ワンピースカード", "psa", "OP09-119"), ["モンキー・D・ルフィ", "Monkey.D.Luffy"]);
   assert.equal(lookupNames("デジモンカードゲーム", "psa", "ST1-01"), null);
   assert.deepEqual(["op1", "OP-18", "ｓｔ０１", "プレコレ"].map(normalizeSetCode), ["OP-01", "OP-18", "ST-01", "プレコレ"]);

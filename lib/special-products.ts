@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ONEPIECE_NAMES } from "./onepiece-names";
 import { ONEPIECE_SETS } from "./onepiece-sets";
-import { convertToShopify, normalizeWord, type ShopifyItem, type ShopifySettings } from "./shopify-csv";
+import { convertToShopify, imageUrl, normalizeWord, type ShopifyItem, type ShopifySettings } from "./shopify-csv";
 import { DEFAULT_TRANSLATIONS } from "./shopify-translations";
 
 // PSA 鑑定品と未開封 BOX。おちゃのこには出さず、スマレジと Shopify に同じ商品コードで登録する
@@ -42,7 +42,7 @@ export const specialProductSchema = z
     cost: yen.nonnegative().nullable(),
     quantity: z.number().int().min(0).max(9999),
     weight: z.number().int().positive().max(100_000).nullable(),
-    images: z.array(z.url({ protocol: /^https$/, error: "写真は https:// で始まるURLを1行に1つ入れてください" }).max(1000)).max(20),
+    images: z.array(z.url({ protocol: /^https$/, error: "写真は、おちゃのこの画像のファイル名（例: psa-1.jpg）か https:// で始まるURLを1行に1つ入れてください" }).max(1000).refine((url) => !/\.ocnk\.net\/admin\//.test(url), "おちゃのこの管理画面のURLは使えません。画像のファイル名を入れてください")).max(20),
   })
   .superRefine((value, context) => {
     const fail = (message: string) => context.addIssue({ code: "custom", message });
@@ -70,6 +70,11 @@ export function normalizeSetCode(value: string) {
   const match = code.match(/^([A-Z]+)-?(\d{1,2})$/);
   return match ? `${match[1]}-${match[2].padStart(2, "0")}` : code;
 }
+
+/** 写真の欄を読む。ファイル名だけなら、おちゃのこの画像管理（product フォルダ）の公開URLにする */
+export const readImages = (value: string) =>
+  value.split(/\n/).map((line) => line.trim()).filter(Boolean)
+    .map((line) => (/^[^/\\:?#]+\.(?:jpe?g|png|gif|webp)$/i.test(line) ? imageUrl(line) : line));
 
 export const normalizeCardNumber = (value: string) => normalizeWord(value).toUpperCase();
 

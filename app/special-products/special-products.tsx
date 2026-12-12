@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sendJson } from "@/lib/post-json";
 import { buildCustomsCsv, buildShopifyCsv, DEFAULT_SHOPIFY_SETTINGS } from "@/lib/shopify-csv";
 import {
-  BOX_TYPES, GAMES, japaneseTitle, LANGUAGES, lookupNames, normalizeCardNumber, normalizeSetCode, suggestCode,
+  BOX_TYPES, GAMES, japaneseTitle, LANGUAGES, lookupNames, normalizeCardNumber, normalizeSetCode, readImages, suggestCode,
   specialProductSchema, toShopifyItem, type SpecialInput, type SpecialProduct,
 } from "@/lib/special-products";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
@@ -39,7 +39,7 @@ const toInput = (form: Form) => ({
   code: form.code || suggestCode(form),
   price: number(form.price) ?? 0, overseas_price: number(form.overseas_price), cost: number(form.cost),
   quantity: number(form.quantity) ?? 0, weight: number(form.weight),
-  images: form.images.split(/\s+/).filter(Boolean),
+  images: readImages(form.images),
 });
 
 const message = (error: unknown) => (error instanceof Error ? error.message : "処理に失敗しました");
@@ -284,8 +284,8 @@ export function SpecialProducts({ initial, words }: { initial: SpecialProduct[];
             )}
             {input("code", `商品コード（空なら自動）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: suggestCode(form), disabled: codeLocked })}
             <label className="wide">
-              写真のURL（1行に1つ。空でもよく、あとからShopifyの画面で足せます）
-              <textarea name="images" value={form.images} onChange={(event) => set({ images: event.target.value })} />
+              写真（1行に1つ。おちゃのこの画像管理に入れた画像のファイル名か、https:// で始まるURL。空でもよく、あとからShopifyの画面で足せます）
+              <textarea name="images" placeholder="psa-12345678.jpg" value={form.images} onChange={(event) => set({ images: event.target.value })} />
             </label>
             {input("title_ja", "日本語の商品名を直す（空なら自動）", { maxLength: 85 })}
             {input("title_en", "英語の商品名を直す（空なら自動）", { maxLength: 255 })}
