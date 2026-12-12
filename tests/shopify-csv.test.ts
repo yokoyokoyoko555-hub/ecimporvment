@@ -150,16 +150,18 @@ test("在庫は国内に残す枚数を引き、上限で止める", () => {
   );
 });
 
-test("準備中・価格なし・傷あり・重複は書き出さない", () => {
-  const items = run([
+test("準備中・価格なし・重複は書き出さず、傷ありは設定で選べる", () => {
+  const lines = [
     "1,ナミ 【OP01-016】,ワンピースカード,,A,100,5,準備中,a.jpg,",
     "2,ナミ 【OP01-016】,ワンピースカード,,B,,5,表示,a.jpg,",
     "3,【傷あり特価】[状態A-] ナミ 【OP01-016】,ワンピースカード,,Cdmg,100,5,表示,a.jpg,",
     "4,ナミ 【OP01-016】,ワンピースカード,,D,100,5,公開,a.jpg,",
     "4,ナミ 【OP01-016】,ワンピースカード,,D,100,5,公開,a.jpg,",
-  ]);
-  assert.deepEqual(items.map((item) => item.include), [false, false, false, true, false]);
+  ];
+  const items = run(lines);
+  assert.deepEqual(items.map((item) => item.include), [false, false, true, true, false]);
   assert.equal(items[1].canInclude, false);
+  assert.equal(run(lines, { skipDamaged: true })[2].skip, "傷あり");
 });
 
 test("価格を換算して切り上げる", () => {

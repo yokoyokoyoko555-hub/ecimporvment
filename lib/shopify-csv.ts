@@ -49,13 +49,13 @@ export const DEFAULT_SHOPIFY_SETTINGS = {
   vendor: "Torecabinks",
   skipZero: true,
   skipHidden: true,
-  skipDamaged: true,
+  skipDamaged: false, // 傷あり（A-）も海外で売る
   wSingle: 20,
   wBox: 400,
   wPsa: 120,
   wOther: 100,
-  // 税関の書類に使う。番号は過去のインボイスか通関に詳しい人に確かめてから入れるので、最初は空
-  hsCode: "",
+  // 税関の書類に使う。カードは遊戯用カードの番号で統一（2026-12-12 決定）
+  hsCode: "9504.40",
   origin: "JP",
   // 国内サイトの状態表記（https://torecabinks.ocnk.net/page/1）に合わせる。今使っているのは A と A- だけ
   condA: "A (May have small scratches or whitening)",

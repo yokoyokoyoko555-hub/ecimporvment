@@ -24,7 +24,9 @@ import {
   type ShopifySettings,
 } from "@/lib/shopify-csv";
 
-const STORAGE_KEY = "cardflow.shopify.settings.v2";
+const STORAGE_KEY = "cardflow.shopify.settings.v3";
+// 傷ありを出さない・HSコードが空の初期値だった版。この2つ以外の設定だけ引き継ぐ
+const V2_STORAGE_KEY = "cardflow.shopify.settings.v2";
 // 在庫の初期値が「国内に1枚残す・海外は1枚まで」だった版。在庫以外の設定だけ引き継ぐ
 const OLD_STORAGE_KEY = "cardflow.shopify.settings";
 // 最初の版の初期値。実際の状態より良く見えるので、残っていたら今の初期値に置きかえる
@@ -78,11 +80,15 @@ function loadSettings(): ShopifySettings {
   const settings = { ...DEFAULT_SHOPIFY_SETTINGS };
   try {
     const saved = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY) ?? "{}",
+      localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(V2_STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY) ?? "{}",
     ) as Record<string, unknown>;
     if (localStorage.getItem(STORAGE_KEY) === null) {
-      delete saved.maxQty;
-      delete saved.keepBack;
+      delete saved.skipDamaged;
+      if (!saved.hsCode) delete saved.hsCode;
+      if (localStorage.getItem(V2_STORAGE_KEY) === null) {
+        delete saved.maxQty;
+        delete saved.keepBack;
+      }
     }
     for (const key of Object.keys(settings) as Key[])
       if (typeof saved[key] === typeof settings[key] && !OLD_CONDITIONS.includes(String(saved[key])))
