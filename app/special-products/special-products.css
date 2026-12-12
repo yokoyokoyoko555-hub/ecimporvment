@@ -1,6 +1,4 @@
 .special textarea{border:1px solid #cfd8d4;border-radius:9px;padding:9px 11px;font:inherit;font-size:14px;width:100%;min-height:64px;resize:vertical}
-.special .tabs{display:flex;gap:8px}
-.special .tabs button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
 .special .wide{grid-column:1/-1}
 .special .shopifyFields input:not([type=checkbox]),.special .shopifyFields select{width:100%}
 .specialPreview{display:grid;gap:4px;background:#f0f4f2;border-radius:9px;padding:12px 14px;font-size:14px;overflow-wrap:anywhere}

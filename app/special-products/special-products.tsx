@@ -54,13 +54,14 @@ async function request(url: string, method: string, body: unknown) {
   throw new Error(result?.error || "処理に失敗しました。時間をおいてやり直してください");
 }
 
-export function SpecialProducts({ initial, words, psaReady }: {
+export function SpecialProducts({ kind, initial, words, psaReady }: {
+  kind: "psa" | "box";
   initial: SpecialProduct[];
   words: Record<string, string>;
   psaReady: boolean;
 }) {
   const [products, setProducts] = useState(initial);
-  const [form, setForm] = useState<Form>(emptyForm("psa"));
+  const [form, setForm] = useState<Form>(emptyForm(kind));
   const [editing, setEditing] = useState<SpecialProduct | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [departments, setDepartments] = useState({ psa: "", box: "" });
@@ -106,6 +107,7 @@ export function SpecialProducts({ initial, words, psaReady }: {
     });
   }
 
+  const isPsa = kind === "psa";
   const cert = form.cert_number.normalize("NFKC").replace(/\s/g, "");
 
   async function lookup() {
@@ -174,7 +176,7 @@ export function SpecialProducts({ initial, words, psaReady }: {
       await request(`/api/special-products/${product.id}`, "DELETE", {});
       setProducts((current) => current.filter((row) => row.id !== product.id));
       setSelected((current) => new Set([...current].filter((id) => id !== product.id)));
-      if (editing?.id === product.id) startNew(form.kind);
+      if (editing?.id === product.id) startNew();
     } catch (error) {
       setExportMessage({ error: true, text: message(error) });
     } finally {
@@ -182,7 +184,7 @@ export function SpecialProducts({ initial, words, psaReady }: {
     }
   }
 
-  function startNew(kind: "psa" | "box") {
+  function startNew() {
     setEditing(null);
     setForm(emptyForm(kind));
     setLabel(null);
@@ -216,8 +218,8 @@ export function SpecialProducts({ initial, words, psaReady }: {
       const ids = chosen.map((product) => product.id);
       if (target === "smaregi") {
         const response = await request("/api/special-products/smaregi", "POST", { ids, departments });
-        saveFile(`smaregi-psa-box-${today()}.csv`, await response.arrayBuffer());
-      } else saveFile(`shopify-psa-box-${today()}.csv`, buildShopifyCsv(shopify, settings));
+        saveFile(`smaregi-${kind}-${today()}.csv`, await response.arrayBuffer());
+      } else saveFile(`shopify-${kind}-${today()}.csv`, buildShopifyCsv(shopify, settings));
       await sendJson("/api/special-products/exported", { ids, target });
       const now = new Date().toISOString();
       setProducts((current) => current.map((product) => (selected.has(product.id) ? { ...product, [column]: now } : product)));
@@ -232,7 +234,7 @@ export function SpecialProducts({ initial, words, psaReady }: {
   function exportCustoms() {
     const { csv, missing, count } = buildCustomsCsv(chosen.map((product) => items.get(product.id)!), settings);
     if (!count) return setExportMessage({ error: true, text: "HSコードも原産国も決まっていないので、書き出す商品がありません。" });
-    saveFile(`shopify-customs-psa-box-${today()}.csv`, csv);
+    saveFile(`shopify-customs-${kind}-${today()}.csv`, csv);
     setExportMessage({
       error: false,
       text: `税関用に${count}件を書き出しました。${missing.origin ? `日本語版以外の${missing.origin}件は原産国が空なので、Shopifyで入れてください。` : ""}`,
@@ -244,7 +246,6 @@ export function SpecialProducts({ initial, words, psaReady }: {
     `${product.code} ${japaneseTitle(product)} ${items.get(product.id)?.title}`.normalize("NFKC").toLowerCase().includes(query));
   const pick = (test: (product: SpecialProduct) => boolean) => setSelected(new Set(visible.filter(test).map((product) => product.id)));
 
-  const isPsa = form.kind === "psa";
   const codeLocked = Boolean(editing?.smaregi_exported_at || editing?.shopify_exported_at);
   const input = (key: keyof Form, label: string, rest: React.ComponentProps<"input"> = {}) => (
     <label>
@@ -258,14 +259,7 @@ export function SpecialProducts({ initial, words, psaReady }: {
       <section className="panel">
         <div className="panelHeader">
           <h2>{editing ? `${editing.code} を直す` : "1. 商品を登録する"}</h2>
-          {editing ? (
-            <button type="button" className="button secondary" onClick={() => startNew(form.kind)}>直すのをやめる</button>
-          ) : (
-            <div className="tabs">
-              <button type="button" className="button secondary" aria-pressed={isPsa} onClick={() => startNew("psa")}>PSA</button>
-              <button type="button" className="button secondary" aria-pressed={!isPsa} onClick={() => startNew("box")}>未開封BOX</button>
-            </div>
-          )}
+          {editing && <button type="button" className="button secondary" onClick={startNew}>直すのをやめる</button>}
         </div>
         <form className="shopifyBody" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           {isPsa && (
@@ -355,12 +349,8 @@ export function SpecialProducts({ initial, words, psaReady }: {
         <div className="shopifyBody">
           <div className="shopifyFields">
             <label>
-              スマレジの部門ID（PSA）
-              <input type="text" inputMode="numeric" value={departments.psa} onChange={(event) => changeDepartment({ psa: event.target.value })} />
-            </label>
-            <label>
-              スマレジの部門ID（BOX）
-              <input type="text" inputMode="numeric" value={departments.box} onChange={(event) => changeDepartment({ box: event.target.value })} />
+              スマレジの部門ID（{isPsa ? "PSA" : "BOX"}）
+              <input type="text" inputMode="numeric" value={departments[kind]} onChange={(event) => changeDepartment({ [kind]: event.target.value })} />
             </label>
             <label>
               絞り込み

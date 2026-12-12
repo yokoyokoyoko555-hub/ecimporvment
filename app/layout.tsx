@@ -7,7 +7,7 @@ import { LogoutButton } from "./logout-button";
 
 export const metadata: Metadata = { title: "CardFlow", description: "トレーディングカード商品登録支援" };
 
-const nav = [{ href: "/", label: "ダッシュボード" }, { href: "/imports", label: "取込" }, { href: "/products", label: "商品" }, { href: "/existing-products", label: "既存商品" }, { href: "/special-products", label: "PSA・BOX" }, { href: "/exports", label: "出力" }, { href: "/settings", label: "設定" }, { href: "/guide", label: "使い方" }, { href: "/shopify", label: "海外EC（Shopify）" }];
+const nav = [{ href: "/", label: "ダッシュボード" }, { href: "/imports", label: "取込" }, { href: "/products", label: "商品" }, { href: "/existing-products", label: "既存商品" }, { href: "/psa", label: "PSA" }, { href: "/sealed-boxes", label: "未開封BOX" }, { href: "/exports", label: "出力" }, { href: "/settings", label: "設定" }, { href: "/guide", label: "使い方" }, { href: "/shopify", label: "海外EC（Shopify）" }];
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const user = await currentUser();
