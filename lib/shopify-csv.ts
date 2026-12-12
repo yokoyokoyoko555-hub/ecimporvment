@@ -34,6 +34,8 @@ const TYPES: Record<Kind, string> = {
 };
 
 export const DEFAULT_SHOPIFY_SETTINGS = {
+  // カテゴリにゲーム名がない CSV（「ブースターパック」など）のゲーム
+  game: "ワンピースカード",
   currency: "JPY",
   rate: 1,
   markup: 0,
@@ -135,6 +137,9 @@ const toNumber = (value: string | undefined) => {
   return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : null;
 };
 
+// おちゃのこのカテゴリがゲーム名か、弾や商品の種類かを見分ける
+const GAME_NAME = /ワンピース|ポケモン|ドラゴンボール|デジモン|遊戯王|ロルカナ|ハリー・ポッター|ハイキュー|Xross Stars|NARUTO/i;
+
 const CARD_NUMBER = /\b(?:(?:OP|ST|EB|PRB|BT|EX|LM|RB)\d{1,2}|P)-\d{2,4}\b/i;
 const COLORS = new Set(["赤", "青", "緑", "紫", "黒", "黄", "白"]);
 // 2色のカードは「赤・緑」とも「赤緑」とも書く
@@ -184,7 +189,7 @@ export function parseProductName(raw: string) {
     );
   const kind: Kind = /PSA\s*\d/i.test(name)
     ? "psa"
-    : cardNumber
+    : cardNumber || /ドン(?:!!)?カード/.test(name)
       ? "single"
       : /BOX|ボックス|カートン|パック|デッキ|ブースター/i.test(name)
         ? "box"
@@ -311,8 +316,10 @@ function convertRow(
   const damaged = parsed.damaged || /dmg$/i.test(code);
   const condition = parsed.condition || (damaged ? "A-" : "A");
 
-  const game = translate(row["カテゴリ"], dictionary, missing);
-  const official = /ワンピース/.test(normalizeWord(row["カテゴリ"]))
+  const category = normalizeWord(row["カテゴリ"]);
+  const gameJa = GAME_NAME.test(category) ? category : settings.game;
+  const game = translate(gameJa, dictionary, missing);
+  const official = /ワンピース/.test(gameJa)
     ? officialOnePieceName(parsed.base, parsed.cardNumber)
     : { name: "", warning: "" };
   // 「Mr.3(ギャルディーノ)」の別名は公式の英語名に入っているので、特徴として重ねない
@@ -337,9 +344,10 @@ function convertRow(
 
   const yen = toNumber(row["販売価格"]);
   const stock = toNumber(row["在庫数"]);
+  // おちゃのこでは全商品に仮の「1」が入っているので、1以下は重さなしとして扱う
   const csvWeight = toNumber(row["重量別適用時の重さ"]);
   const defaultWeight = { single: settings.wSingle, box: settings.wBox, psa: settings.wPsa, other: settings.wOther }[kind];
-  const weight = Math.round(csvWeight && csvWeight > 0 ? csvWeight : defaultWeight);
+  const weight = Math.round(csvWeight && csvWeight > 1 ? csvWeight : defaultWeight);
   const qty = Math.max(0, Math.floor(Math.min((stock ?? 0) - settings.keepBack, settings.maxQty || Infinity)));
 
   const photos = [row["メイン写真"] || row["メイン写真1"] || ""];

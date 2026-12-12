@@ -67,6 +67,25 @@ test("ワンピースは型番から公式の英語名を使う", () => {
   assert.deepEqual(digimon.missing, ["アグモン"]);
 });
 
+test("カテゴリにゲーム名がないCSVは設定のゲームとして扱う", () => {
+  const convert = (name: string, category: string, settings = {}) =>
+    run([`1,${name},${category},,A,100,5,表示,a.jpg,`], settings)[0];
+  const card = convert("デリンジャー 【UC】【紫】【OP14-067】", "ブースターパック");
+  assert.equal(card.title, "Dellinger OP14-067 UC - Japanese One Piece Card Game");
+  assert.deepEqual(card.warnings, []);
+  // カテゴリにゲーム名があれば、設定より優先する
+  assert.match(convert("ルフィ", "デジモンカードゲーム").title, /Digimon Card Game$/);
+  assert.match(convert("ルフィ", "ブースターパック", { game: "デジモンカードゲーム" }).title, /Digimon Card Game$/);
+  const don = convert("ナミ【ドンカード】【金】", "プレミアムブースター");
+  assert.deepEqual([don.kind, don.title], ["single", "Nami DON!! Card Gold - Japanese One Piece Card Game"]);
+});
+
+test("おちゃのこの仮の重さ「1」は使わない", () => {
+  const weight = (value: string) => convertToShopify(
+    readOchanokoRows(`商品名,型番/品番,販売価格,在庫数,重量別適用時の重さ\nナミ【OP01-016】,A,100,5,${value}`), DEFAULTS)[0].weight;
+  assert.deepEqual(["", "1", "35"].map(weight), [DEFAULTS.wSingle, DEFAULTS.wSingle, 35]);
+});
+
 test("状態の説明は国内サイトの基準に合わせる", () => {
   const condition = (name: string) => run([`1,${name} 【OP01-016】,ワンピースカード,,A,100,5,表示,a.jpg,`])[0].description.match(/Condition:<\/strong> ([^<]+)/)?.[1];
   assert.equal(condition("ナミ"), DEFAULTS.condA);

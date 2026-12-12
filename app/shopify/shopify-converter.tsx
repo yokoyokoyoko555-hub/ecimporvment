@@ -34,6 +34,9 @@ const PER_PAGE = 100;
 type Key = keyof ShopifySettings;
 type Field = [Key, string, "number" | "text" | "check" | Record<string, string>];
 const FIELDS: [string, Field[]][] = [
+  ["ゲーム", [
+    ["game", "カテゴリにゲーム名がない商品のゲーム", "text"],
+  ]],
   ["価格", [
     ["currency", "Shopifyの店の通貨", { JPY: "日本円", USD: "米ドル", EUR: "ユーロ" }],
     ["rate", "1通貨が何円か（日本円なら1）", "number"],
@@ -51,7 +54,7 @@ const FIELDS: [string, Field[]][] = [
     ["skipHidden", "おちゃのこで非公開・準備中", "check"],
     ["skipDamaged", "傷あり", "check"],
   ]],
-  ["重さ（g、梱包材込み。おちゃのこに重さがない場合に使う）", [
+  ["重さ（g、梱包材込み。おちゃのこの重さが空か1のときに使う）", [
     ["wSingle", "シングル", "number"],
     ["wBox", "BOX", "number"],
     ["wPsa", "PSA", "number"],
