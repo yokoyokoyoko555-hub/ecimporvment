@@ -333,6 +333,7 @@ function convertRow(
     .flatMap(splitColors)
     .map((color) => dictionary.get(color) || "");
   const automaticTitle = [
+    kind === "single" && condition === "A-" ? "[Condition A-]" : "",
     kind === "psa" && parsed.grade ? `PSA ${parsed.grade}` : "",
     base,
     parsed.cardNumber,
@@ -380,9 +381,14 @@ function convertRow(
   else if (settings.minPrice > 0 && Number(price) < settings.minPrice) skip = "最低価格より安い";
 
   const setCode = normalizeWord(row["サブカテゴリ"]).match(/\b(?:OP|ST|EB|PRB|BT|EX)-?\d{1,2}\b/i)?.[0] || "";
+  // 店の左のメニューとトップの商品枠は、カテゴリ・グループ・新着・おすすめのタグで商品を集める
+  const shelves = [GAME_NAME.test(category) ? "" : category, ...(row["グループ"] || "").split(/[\r\n]+/)]
+    .map((word) => dictionary.get(normalizeWord(word)) || normalizeWord(word));
+  if (row["新着商品"] === "1") shelves.push("New Arrival");
+  if (row["おすすめ商品"] === "1") shelves.push("Recommended");
   const tags = [
     ...new Set(
-      [game, TYPES[kind], version, setCode, parsed.cardNumber, ...features, ...colors]
+      [game, TYPES[kind], version, setCode, parsed.cardNumber, ...features, ...shelves, ...colors]
         .filter((tag) => tag && !hasJapanese(tag))
         .map((tag) => tag.replace(/,/g, " ")),
     ),

@@ -80,6 +80,20 @@ test("カテゴリにゲーム名がないCSVは設定のゲームとして扱�
   assert.deepEqual([don.kind, don.title], ["single", "Nami DON!! Card Gold - Japanese One Piece Card Game"]);
 });
 
+test("カテゴリ・グループ・新着・おすすめをタグにする", () => {
+  const csv = "商品名,カテゴリ,サブカテゴリ,グループ,型番/品番,販売価格,在庫数,新着商品,おすすめ商品\n" +
+    "ナミ【SR】【OP01-016】,ブースターパック,神の支配 OP-18,\"SR\r\n★SALE★SEC以下\",A,100,5,1,1\n" +
+    "ウタ【P-001】,大会(イベント)プロモ,交流会,★SALE★,B,100,5,,";
+  const [nami, uta] = convertToShopify(readOchanokoRows(csv), DEFAULTS).map((item) => item.tags.split(", "));
+  for (const tag of ["OP-18", "Booster Pack", "SR", "Sale SEC and Below", "New Arrival", "Recommended"]) assert.ok(nami.includes(tag), tag);
+  assert.ok(uta.includes("Event Promo") && uta.includes("Sale") && !uta.includes("New Arrival"));
+});
+
+test("状態A-の商品は、商品名でもわかるようにする", () => {
+  const [item] = run(["1,【傷あり特価】[状態A-]ナミ【OP01-016】,ワンピースカード,,Admg,100,5,表示,a.jpg,"]);
+  assert.equal(item.title, "[Condition A-] Nami OP01-016 - Japanese One Piece Card Game");
+});
+
 test("おちゃのこの仮の重さ「1」は使わない", () => {
   const weight = (value: string) => convertToShopify(
     readOchanokoRows(`商品名,型番/品番,販売価格,在庫数,重量別適用時の重さ\nナミ【OP01-016】,A,100,5,${value}`), DEFAULTS)[0].weight;
