@@ -1,5 +1,6 @@
 import { csvLine } from "./csv";
 import { parseCsvRows } from "./legacy-csv";
+import { ONEPIECE_NAMES } from "./onepiece-names";
 import { DEFAULT_TRANSLATIONS } from "./shopify-translations";
 
 // おちゃのこの商品CSVを、海外向け Shopify の商品CSVに変える。ブラウザの中だけで動く
@@ -33,8 +34,9 @@ export const DEFAULT_SHOPIFY_SETTINGS = {
   exTax: false,
   rounding: 10,
   minPrice: 0,
-  maxQty: 1,
-  keepBack: 1,
+  // 海外の在庫は、おちゃのこの通販在庫と同じ数にする
+  maxQty: 0, // 0 は上限なし
+  keepBack: 0,
   status: "draft",
   vendor: "Torecabinks",
   skipZero: true,
@@ -44,15 +46,22 @@ export const DEFAULT_SHOPIFY_SETTINGS = {
   wBox: 400,
   wPsa: 120,
   wOther: 100,
-  condA: "A (Near Mint)",
-  condAm: "A- (Minor wear)",
-  condB: "B (Visible wear)",
-  condC: "C (Heavy wear)",
+  // 国内サイトの状態表記（https://torecabinks.ocnk.net/page/1）に合わせる。今使っているのは A と A- だけ
+  condA: "A (May have small scratches or whitening)",
+  condAm: "A- (Several scratches or whitening)",
 };
 export type ShopifySettings = typeof DEFAULT_SHOPIFY_SETTINGS;
 
 export type OchanokoRow = Record<string, string>;
-export type Edit = { title?: string; kind?: Kind; include?: boolean };
+// 商品ごとの手直し。pick（まとめて選ぶ・外す）以外は保存して、次に CSV を入れたときも使う
+export type Edit = {
+  ja?: string; // 手直ししたときの商品名。変わっていたら手直しを使わない
+  title?: string;
+  kind?: Kind;
+  include?: boolean; // 自動の判定と違うときだけ入れる
+  confirmed?: string[]; // 確認済みにした警告
+  pick?: boolean;
+};
 export type ShopifyItem = {
   key: string;
   handle: string;
@@ -69,6 +78,8 @@ export type ShopifyItem = {
   description: string;
   images: string[];
   warnings: string[];
+  confirmed: string[];
+  edit: Edit;
   missing: string[];
   skip: string;
   include: boolean;
@@ -116,7 +127,24 @@ const toNumber = (value: string | undefined) => {
 
 const CARD_NUMBER = /\b(?:(?:OP|ST|EB|PRB|BT|EX|LM|RB)\d{1,2}|P)-\d{2,4}\b/i;
 const COLORS = new Set(["赤", "青", "緑", "紫", "黒", "黄", "白"]);
-const isColor = (mark: string) => mark.split("・").every((part) => COLORS.has(part));
+// 2色のカードは「赤・緑」とも「赤緑」とも書く
+const splitColors = (mark: string) => [...mark.replace(/・/g, "")];
+const isColor = (mark: string) => splitColors(mark).length > 0 && splitColors(mark).every((part) => COLORS.has(part));
+
+// 国内サイトの書き方: 【英語版】【中国版】【韓国版】【ASIA版】【Asia】【China 2nd ANNIVERSARY SET】
+const LANGUAGES: [RegExp, string][] = [
+  [/英語版|^English\b/i, "English"],
+  [/中国語?版|^China\b/i, "Chinese"],
+  [/韓国語?版/, "Korean"],
+];
+const LANGUAGE_MARK = /^(?:英語版|中国語?版|韓国語?版|ASIA版|Asia)$/i;
+
+// 日本語版と言い切れないときは空にして、人に確認してもらう
+function cardLanguage(marks: string[], text: string) {
+  const found = LANGUAGES.find(([pattern]) => marks.some((mark) => pattern.test(mark)));
+  if (found) return found[1];
+  return marks.some((mark) => LANGUAGE_MARK.test(mark)) || /海外版/.test(text) ? "" : "Japanese";
+}
 
 export function parseProductName(raw: string) {
   let name = normalizeWord(raw);
@@ -151,9 +179,12 @@ export function parseProductName(raw: string) {
       : /BOX|ボックス|カートン|パック|デッキ|ブースター/i.test(name)
         ? "box"
         : "other";
+  const words = marks.map(clean).filter(Boolean);
   return {
     base: clean(base),
-    marks: marks.map(clean).filter(Boolean),
+    marks: words.filter((mark) => !LANGUAGE_MARK.test(mark)),
+    language: cardLanguage(words, name),
+    asia: words.some((mark) => /^ASIA版?$/i.test(mark)),
     condition,
     damaged,
     grade,
@@ -185,6 +216,22 @@ function translate(value: string | undefined, dictionary: Map<string, string>, m
   return text;
 }
 
+// 記号・空白・長音・全角半角の違いを無視して名前を比べる
+const nameKey = (value: string) => normalizeWord(value).toLowerCase().replace(/[^\p{L}\p{N}]|ー/gu, "");
+let onePieceByName: Map<string, string> | undefined;
+
+// 公式リストの英語名。型番はデジモンなどと重なるので、ワンピースの商品だけに使う。
+// 型番のカードと名前が合わないときは、型番の英語名を使わずに知らせる
+function officialOnePieceName(base: string, cardNumber: string): { name: string; warning: string; ja?: string } {
+  const key = nameKey(base);
+  const card = ONEPIECE_NAMES[cardNumber];
+  if (card && key && nameKey(card[0]).includes(key)) return { name: card[1], warning: "", ja: card[0] };
+  onePieceByName ??= new Map(Object.values(ONEPIECE_NAMES).map(([ja, en]) => [nameKey(ja), en]));
+  const name = onePieceByName.get(key) || "";
+  if (card) return { name, warning: `商品名と型番が合わない（公式の${cardNumber}は「${card[0]}」${card[1]}）` };
+  return { name, warning: cardNumber ? `公式の英語リストに${cardNumber}がない（英語名を確認）` : "" };
+}
+
 export function convertPrice(yen: number, settings: ShopifySettings) {
   const base = settings.exTax ? yen / 1.1 : yen;
   const price = (base * (1 + settings.markup / 100)) / settings.rate;
@@ -208,13 +255,32 @@ const slug = (value: string | undefined) =>
 
 function conditionLabel(condition: string, settings: ShopifySettings) {
   if (condition.startsWith("A")) return condition.endsWith("-") ? settings.condAm : settings.condA;
-  if (condition.startsWith("B")) return settings.condB;
-  if (condition.startsWith("C")) return settings.condC;
   return condition;
 }
 
 const productHandle = (row: OchanokoRow) =>
   [slug(row["型番/品番"]), slug(row["商品番号"])].filter(Boolean).join("-");
+
+// 商品名が変わったら、違うカードかもしれないので前の手直しを使わない。「書き出さない」だけは残す。
+// 型番か商品番号が変わったときは key が変わるので、前の手直しは当たらない
+function currentEdit(saved: Edit | undefined, ja: string): { edit: Edit; warning: string } {
+  if (!saved?.ja || saved.ja === normalizeWord(ja)) return { edit: saved || {}, warning: "" };
+  const used = saved.title || saved.kind || saved.include || saved.confirmed?.length;
+  return {
+    edit: { include: saved.include === false ? false : undefined, pick: saved.pick },
+    warning: used ? `商品名が変わったので、前の手直し・確認を使っていない（前: ${saved.title || saved.ja}）` : "",
+  };
+}
+
+// 画面の操作を手直しに重ねる。書き出すかどうかは、自動の判定と同じなら覚えない
+export function changeEdit(item: ShopifyItem, change: Pick<Edit, "title" | "kind" | "include" | "confirmed">): Edit {
+  const next: Edit = { ...item.edit, ...change, ja: normalizeWord(item.ja) };
+  if ("include" in change) {
+    next.pick = undefined;
+    if (change.include === !item.skip) next.include = undefined;
+  }
+  return next;
+}
 
 function convertRow(
   row: OchanokoRow,
@@ -224,29 +290,37 @@ function convertRow(
 ): ShopifyItem {
   const handle = productHandle(row);
   const key = handle || row["商品名"];
-  const edit = edits[key] || {};
+  const { edit, warning: changedWarning } = currentEdit(edits[key], row["商品名"]);
   const parsed = parseProductName(row["商品名"]);
   const missing = new Set<string>();
+  const overseas = /海外版/.test(`${row["カテゴリ"]} ${row["サブカテゴリ"]}`);
+  const language = overseas && parsed.language === "Japanese" ? "" : parsed.language;
+  const version = language || (parsed.asia ? "Asia Version" : "");
   const code = row["型番/品番"];
   const kind = edit.kind || parsed.kind;
   const damaged = parsed.damaged || /dmg$/i.test(code);
   const condition = parsed.condition || (damaged ? "A-" : "A");
 
   const game = translate(row["カテゴリ"], dictionary, missing);
-  const base = translate(parsed.base, dictionary, missing);
+  const official = /ワンピース/.test(normalizeWord(row["カテゴリ"]))
+    ? officialOnePieceName(parsed.base, parsed.cardNumber)
+    : { name: "", warning: "" };
+  // 「Mr.3(ギャルディーノ)」の別名は公式の英語名に入っているので、特徴として重ねない
+  const isAlias = (mark: string) => hasJapanese(mark) && nameKey(official.ja || "").includes(nameKey(mark));
+  const base = official.name || translate(parsed.base, dictionary, missing);
   const features = [
-    ...new Set(parsed.marks.filter((mark) => !isColor(mark)).map((mark) => translate(mark, dictionary, missing))),
+    ...new Set(parsed.marks.filter((mark) => !isColor(mark) && !isAlias(mark)).map((mark) => translate(mark, dictionary, missing))),
   ];
   const colors = parsed.marks
     .filter(isColor)
-    .flatMap((mark) => mark.split("・"))
+    .flatMap(splitColors)
     .map((color) => dictionary.get(color) || "");
   const automaticTitle = [
     kind === "psa" && parsed.grade ? `PSA ${parsed.grade}` : "",
     base,
     parsed.cardNumber,
     ...features,
-    "- Japanese",
+    version && `- ${version}`,
     game,
   ].filter(Boolean).join(" ");
   const title = normalizeWord(edit.title || automaticTitle).slice(0, 255);
@@ -256,21 +330,26 @@ function convertRow(
   const csvWeight = toNumber(row["重量別適用時の重さ"]);
   const defaultWeight = { single: settings.wSingle, box: settings.wBox, psa: settings.wPsa, other: settings.wOther }[kind];
   const weight = Math.round(csvWeight && csvWeight > 0 ? csvWeight : defaultWeight);
-  const qty = Math.max(0, Math.floor(Math.min((stock ?? 0) - settings.keepBack, settings.maxQty)));
+  const qty = Math.max(0, Math.floor(Math.min((stock ?? 0) - settings.keepBack, settings.maxQty || Infinity)));
 
   const photos = [row["メイン写真"] || row["メイン写真1"] || ""];
   for (let index = 1; index <= 49; index += 1) photos.push(row[`サブ写真${index}`] || "");
   const images = photos.filter(Boolean).map(imageUrl);
 
   const hasPrice = yen !== null && yen > 0;
-  const warnings: string[] = [];
+  const warnings: string[] = changedWarning ? [changedWarning] : [];
   if (hasJapanese(title)) warnings.push("商品名に日本語が残っている");
+  if (official.warning && !edit.title) warnings.push(official.warning);
+  if (kind === "single" && !condition.startsWith("A")) warnings.push(`状態${condition}の英語の説明がない`);
+  if (!language) warnings.push("カードの言語を確認して商品名に入れる");
   if (!images.length) warnings.push("写真なし");
   if (!hasPrice) warnings.push("価格なし");
   if (stock === null) warnings.push("在庫数が読めない（0として扱う）");
   if (!handle) warnings.push("型番も商品番号もない");
   if (kind === "other") warnings.push("種類を判定できない");
   if (kind === "psa") warnings.push("鑑定番号と現物の写真を確認");
+
+  const isConfirmed = (warning: string) => Boolean(edit.confirmed?.includes(warning));
 
   const price = hasPrice ? convertPrice(yen, settings) : "";
   const publication = row["公開状態"] || "";
@@ -285,7 +364,7 @@ function convertRow(
   const setCode = normalizeWord(row["サブカテゴリ"]).match(/\b(?:OP|ST|EB|PRB|BT|EX)-?\d{1,2}\b/i)?.[0] || "";
   const tags = [
     ...new Set(
-      [game, TYPES[kind], "Japanese", setCode, parsed.cardNumber, ...features, ...colors]
+      [game, TYPES[kind], version, setCode, parsed.cardNumber, ...features, ...colors]
         .filter((tag) => tag && !hasJapanese(tag))
         .map((tag) => tag.replace(/,/g, " ")),
     ),
@@ -294,7 +373,7 @@ function convertRow(
   const details: [string, string][] = [
     ["Item", title],
     ["Card number", parsed.cardNumber],
-    ["Language", "Japanese"],
+    ["Language", language],
     ["Grade", kind === "psa" && parsed.grade ? `PSA ${parsed.grade}` : ""],
     ["Condition", kind === "single" ? conditionLabel(condition, settings) : ""],
   ];
@@ -307,8 +386,10 @@ function convertRow(
 
   return {
     key, handle, code, ja: row["商品名"], kind, title, price, yen, stock, qty, weight, tags,
-    description, images, warnings, missing: [...missing], skip,
-    include: Boolean(handle) && hasPrice && (edit.include ?? !skip),
+    description, images, edit, missing: [...missing], skip,
+    warnings: warnings.filter((warning) => !isConfirmed(warning)),
+    confirmed: warnings.filter(isConfirmed),
+    include: Boolean(handle) && hasPrice && (edit.pick ?? edit.include ?? !skip),
     canInclude: Boolean(handle) && hasPrice,
   };
 }

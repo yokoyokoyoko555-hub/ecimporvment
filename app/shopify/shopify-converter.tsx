@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { sendJson } from "@/lib/post-json";
 import {
   buildShopifyCsv,
   buildTranslationCsv,
+  changeEdit,
   convertToShopify,
   decodeCsv,
   DEFAULT_SHOPIFY_SETTINGS,
@@ -20,7 +22,11 @@ import {
   type ShopifySettings,
 } from "@/lib/shopify-csv";
 
-const STORAGE_KEY = "cardflow.shopify.settings";
+const STORAGE_KEY = "cardflow.shopify.settings.v2";
+// 在庫の初期値が「国内に1枚残す・海外は1枚まで」だった版。在庫以外の設定だけ引き継ぐ
+const OLD_STORAGE_KEY = "cardflow.shopify.settings";
+// 最初の版の初期値。実際の状態より良く見えるので、残っていたら今の初期値に置きかえる
+const OLD_CONDITIONS = ["A (Near Mint)", "A- (Minor wear)"];
 const PER_PAGE = 100;
 
 type Key = keyof ShopifySettings;
@@ -36,7 +42,7 @@ const FIELDS: [string, Field[]][] = [
   ]],
   ["在庫", [
     ["keepBack", "国内に残す枚数", "number"],
-    ["maxQty", "海外に出す上限（1商品あたり）", "number"],
+    ["maxQty", "海外に出す上限（1商品あたり。0は上限なし）", "number"],
   ]],
   ["書き出さない商品", [
     ["skipZero", "海外に出す在庫がない", "check"],
@@ -52,8 +58,6 @@ const FIELDS: [string, Field[]][] = [
   ["状態の英語表記（シングル）", [
     ["condA", "A", "text"],
     ["condAm", "A-", "text"],
-    ["condB", "B", "text"],
-    ["condC", "C", "text"],
   ]],
   ["Shopify", [
     ["status", "取り込んだときの状態", { draft: "下書き（おすすめ）", active: "すぐ公開" }],
@@ -64,9 +68,16 @@ const FIELDS: [string, Field[]][] = [
 function loadSettings(): ShopifySettings {
   const settings = { ...DEFAULT_SHOPIFY_SETTINGS };
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") as Record<string, unknown>;
+    const saved = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY) ?? "{}",
+    ) as Record<string, unknown>;
+    if (localStorage.getItem(STORAGE_KEY) === null) {
+      delete saved.maxQty;
+      delete saved.keepBack;
+    }
     for (const key of Object.keys(settings) as Key[])
-      if (typeof saved[key] === typeof settings[key]) Object.assign(settings, { [key]: saved[key] });
+      if (typeof saved[key] === typeof settings[key] && !OLD_CONDITIONS.includes(String(saved[key])))
+        Object.assign(settings, { [key]: saved[key] });
   } catch {
     // 読めないときは初期値を使う
   }
@@ -106,12 +117,17 @@ function CommitInput({ value, onCommit, ...rest }: {
   );
 }
 
-export function ShopifyConverter({ initialWords }: { initialWords: Record<string, string> }) {
+export function ShopifyConverter({ initialWords, initialEdits }: {
+  initialWords: Record<string, string>;
+  initialEdits: Record<string, Edit>;
+}) {
   const [settings, setSettings] = useState<ShopifySettings>(DEFAULT_SHOPIFY_SETTINGS);
   const [words, setWords] = useState(initialWords);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [rows, setRows] = useState<OchanokoRow[]>([]);
-  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [edits, setEdits] = useState(initialEdits);
+  const [editError, setEditError] = useState("");
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const [loaded, setLoaded] = useState<{ error: boolean; text: string } | null>(null);
   const [dictMessage, setDictMessage] = useState<{ error: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -164,13 +180,26 @@ export function ShopifyConverter({ initialWords }: { initialWords: Record<string
   const pages = Math.max(1, Math.ceil(visible.length / PER_PAGE));
   const currentPage = Math.min(page, pages - 1);
 
-  const edit = (item: ShopifyItem, change: Edit) =>
-    setEdits((current) => ({ ...current, [item.key]: { ...current[item.key], ...change } }));
+  // 直したらすぐ保存する。続けて直しても順番どおりに残るよう、1つずつ送る
+  function edit(item: ShopifyItem, change: Parameters<typeof changeEdit>[1]) {
+    const next = changeEdit(item, change);
+    setEdits((current) => ({ ...current, [item.key]: next }));
+    saveQueue.current = saveQueue.current.then(async () => {
+      try {
+        await sendJson("/api/shopify-product-edits", {
+          key: item.key, ja: next.ja, title: next.title, kind: next.kind, include: next.include, confirmed: next.confirmed,
+        });
+        setEditError("");
+      } catch (error) {
+        setEditError(`「${item.ja}」の手直しを保存できませんでした。画面を閉じると消えます（${errorText(error)}）`);
+      }
+    });
+  }
 
   const editVisible = (include: boolean) =>
     setEdits((current) => {
       const next = { ...current };
-      for (const item of visible) if (item.canInclude) next[item.key] = { ...next[item.key], include };
+      for (const item of visible) if (item.canInclude) next[item.key] = { ...next[item.key], pick: include };
       return next;
     });
 
@@ -188,7 +217,9 @@ export function ShopifyConverter({ initialWords }: { initialWords: Record<string
       }
       if (!next.length) throw new Error("商品が1件もありません");
       setRows(next);
-      setEdits({});
+      setEdits((current) =>
+        Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, pick: undefined }])),
+      );
       setPage(0);
       setResult("");
       setLoaded({
@@ -278,7 +309,7 @@ export function ShopifyConverter({ initialWords }: { initialWords: Record<string
             />
           </label>
           {loaded && <p role="status" className={loaded.error ? "shopifyError" : undefined}>{loaded.text}</p>}
-          <p className="subtitle">商品CSVはこのパソコンの中だけで処理します。おちゃのこや登録済みの商品は変わりません。</p>
+          <p className="subtitle">商品CSVはこのパソコンの中だけで処理します（手直し・確認済みにした商品だけ、商品名と手直しを保存します）。おちゃのこや登録済みの商品は変わりません。</p>
         </div>
       </section>
 
@@ -399,6 +430,10 @@ export function ShopifyConverter({ initialWords }: { initialWords: Record<string
               <p role="status" className="shopifySummary">
                 {items.length.toLocaleString()}商品のうち {included.length.toLocaleString()}商品を書き出します。要確認は {included.filter((item) => item.warnings.length).length.toLocaleString()}商品です。
               </p>
+              <p className="subtitle">
+                1商品ずつの手直しと「確認済み」は保存され、次にCSVを入れたときも使います（全員で共有）。おちゃのこの商品名か型番が変わった商品は、もう一度確認に出ます。「全部選ぶ」「全部外す」は今回だけです。商品名を空にすると、自動の名前に戻ります。
+              </p>
+              {editError && <p role="alert" className="shopifyError">{editError}</p>}
               <div className="shopifyTable">
                 <table>
                   <thead>
@@ -419,7 +454,20 @@ export function ShopifyConverter({ initialWords }: { initialWords: Record<string
                         <td className="number">{item.price ? `${Number(item.price).toLocaleString()} ${settings.currency}` : "-"}</td>
                         <td className="number">{item.stock ?? "?"} → {item.qty}</td>
                         <td className="number">{item.weight}g</td>
-                        <td className="warning">{[!item.include && item.skip ? `対象外: ${item.skip}` : "", ...item.warnings].filter(Boolean).join(" / ")}</td>
+                        <td>
+                          <span className="warning">{[!item.include && item.skip ? `対象外: ${item.skip}` : "", ...item.warnings].filter(Boolean).join(" / ")}</span>
+                          {item.warnings.length + item.confirmed.length > 0 && (
+                            <label className="shopifyCheck" title={item.confirmed.join(" / ")}>
+                              <input
+                                type="checkbox"
+                                aria-label={`${item.ja} を確認済みにする`}
+                                checked={!item.warnings.length}
+                                onChange={(event) => edit(item, { confirmed: event.target.checked ? [...item.confirmed, ...item.warnings] : [] })}
+                              />
+                              確認済み
+                            </label>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

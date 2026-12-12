@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import iconv from "iconv-lite";
 import { parseCsvRows } from "../lib/legacy-csv";
+import { ONEPIECE_NAMES } from "../lib/onepiece-names";
 import {
-  buildShopifyCsv, buildTranslationCsv, convertPrice, convertToShopify, decodeCsv,
+  buildShopifyCsv, buildTranslationCsv, changeEdit, convertPrice, convertToShopify, decodeCsv,
   DEFAULT_SHOPIFY_SETTINGS as DEFAULTS, missingWords, parseProductName, parseTranslationCsv,
   readOchanokoRows, SHOPIFY_HEADERS, type Edit, type ShopifySettings,
 } from "../lib/shopify-csv";
@@ -16,7 +17,7 @@ test("シングルを英語の商品にする", () => {
   const [item] = run(["155,シャンクス 【SEC】【緑】【OP17-022】,ワンピースカード,OP-17,OP17022-01,980,3,表示,a b.jpg,OP/b.jpg"]);
   assert.equal(item.title, "Shanks OP17-022 SEC - Japanese One Piece Card Game");
   assert.equal(item.handle, "op17022-01-155");
-  assert.deepEqual([item.kind, item.price, item.qty, item.include], ["single", "980", 1, true]);
+  assert.deepEqual([item.kind, item.price, item.qty, item.include], ["single", "980", 3, true]);
   assert.deepEqual(item.images, [
     "https://torecabinks.ocnk.net/data/torecabinks/product/a%20b.jpg",
     "https://torecabinks.ocnk.net/data/torecabinks/product/OP/b.jpg",
@@ -36,16 +37,82 @@ test("商品名から番号・状態・特徴・種類を読み取る", () => {
   assert.equal(parseProductName("スリーブ").kind, "other");
 });
 
+test("ワンピースは型番から公式の英語名を使う", () => {
+  const convert = (name: string, category = "ワンピースカード", words = {}) =>
+    run([`1,${name},${category},,A,100,5,表示,a.jpg,`], {}, words)[0];
+  const event = convert("ゴムゴムの火拳銃 【R】【OP01-026】");
+  assert.equal(event.title, "Gum-Gum Fire-Fist Pistol Red Hawk OP01-026 R - Japanese One Piece Card Game");
+  assert.deepEqual([event.missing, event.warnings], [[], []]);
+  // 記号や全角の違い、略した名前でも公式名になる。登録した訳より公式名を優先する
+  assert.match(convert("ラディカルビーム!! 【OP01-029】").title, /^Radical Beam!! /);
+  assert.match(convert("モンキー・Ｄ・ルフィ【OP05-119】").title, /^Monkey\.D\.Luffy OP05-119/);
+  assert.match(convert("ルフィ【OP05-119】").title, /^Monkey\.D\.Luffy OP05-119/);
+  assert.match(convert("カルー【OP18-001】", undefined, { カルー: "Carue" }).title, /^Karoo /);
+  // 2色の続け書きは色として、かっこの別名は名前の一部として扱う
+  const leader = convert("トラファルガー・ロー 【リーダーパラレル】【赤緑】【OP01-002】");
+  assert.equal(leader.title, "Trafalgar Law OP01-002 Leader Parallel - Japanese One Piece Card Game");
+  assert.match(leader.tags, /Red, Green/);
+  const [code, [ja, en]] = Object.entries(ONEPIECE_NAMES).find(([, [name]]) => name === "Mr.3(ギャルディーノ)")!;
+  const alias = convert(`${ja}【${code}】`);
+  assert.ok(alias.title.startsWith(`${en} ${code} - `));
+  assert.deepEqual(alias.missing, []);
+  // 型番が違うカードのものなら、名前のほうの英語名にして知らせる
+  const wrong = convert("ナミ【OP18-001】");
+  assert.match(wrong.title, /^Nami /);
+  assert.ok(wrong.warnings.some((warning) => warning.includes("Karoo")));
+  assert.ok(convert("ナミ【OP99-001】").warnings.some((warning) => warning.includes("公式の英語リスト")));
+  // 同じ形の型番を使う他のゲームには使わない
+  const digimon = convert("アグモン【P-001】", "デジモンカードゲーム");
+  assert.doesNotMatch(digimon.title, /Luffy/);
+  assert.deepEqual(digimon.missing, ["アグモン"]);
+});
+
+test("状態の説明は国内サイトの基準に合わせる", () => {
+  const condition = (name: string) => run([`1,${name} 【OP01-016】,ワンピースカード,,A,100,5,表示,a.jpg,`])[0].description.match(/Condition:<\/strong> ([^<]+)/)?.[1];
+  assert.equal(condition("ナミ"), DEFAULTS.condA);
+  assert.equal(condition("[状態A-] ナミ"), DEFAULTS.condAm);
+  assert.doesNotMatch(DEFAULTS.condA, /mint/i);
+});
+
+test("海外版を日本語版と書かない", () => {
+  const convert = (name: string, sub = "") => run([`1,${name},ワンピースカード,${sub},A,100,5,表示,a.jpg,`])[0];
+  for (const [name, language] of [
+    ["サボ 【英語版】【赤】【OP05-007】", "English"],
+    ["バギー 【パラレル】【English 2nd ANNIVERSARY SET】【青】【OP09-051】", "English"],
+    ["コアラ【中国版】【3rd ANNIVERSARY SET】【赤】【P-069】", "Chinese"],
+    ["ナミ【パラレル】【China 3rd ANNIVERSARY SET】【青】【OP11-054】", "Chinese"],
+    ["ナミ【韓国版】【OP01-016】", "Korean"],
+    ["ナミ 【SR】【OP01-016】", "Japanese"],
+  ]) {
+    const item = convert(name);
+    assert.match(item.title, new RegExp(`- ${language} `));
+    assert.match(item.description, new RegExp(`Language:</strong> ${language}<`));
+    assert.equal(/Japanese/.test(item.title + item.tags + item.description), language === "Japanese");
+    assert.ok(!item.missing.some((word) => word.endsWith("版")));
+  }
+  const asia = convert("たしぎ 【パラレル】【Asia】【黒】【OP02-105】");
+  assert.match(asia.title, /- Asia Version /);
+  for (const item of [asia, convert("ナミ【OP01-016】", "海外版")]) {
+    assert.doesNotMatch(item.title + item.tags + item.description, /Japanese|Language:/);
+    assert.ok(item.warnings.some((warning) => warning.includes("言語")));
+  }
+});
+
 test("PSAの等級が商品名に入る", () => {
   const [item] = run(["9,【PSA10】ナミ 【SR】【OP01-016】,ワンピースカード,,X-1,30000,2,表示,a.jpg,"]);
   assert.equal(item.title, "PSA 10 Nami OP01-016 SR - Japanese One Piece Card Game");
   assert.equal(item.weight, DEFAULTS.wPsa);
 });
 
+test("在庫は、初期設定ではおちゃのこと同じ数にする", () => {
+  const line = (stock: string) => `${stock},ナミ 【OP01-016】,ワンピースカード,,N,100,${stock},表示,a.jpg,`;
+  assert.deepEqual(run([line("0"), line("1"), line("20")]).map((item) => [item.qty, item.include]), [[0, false], [1, true], [20, true]]);
+});
+
 test("在庫は国内に残す枚数を引き、上限で止める", () => {
   const line = (stock: string) => `${stock || "x"},ナミ 【OP01-016】,ワンピースカード,,N,100,${stock},表示,a.jpg,`;
   assert.deepEqual(
-    run([line("1"), line("2"), line("9"), line("")], { maxQty: 3 }).map((item) => [item.qty, item.include]),
+    run([line("1"), line("2"), line("9"), line("")], { maxQty: 3, keepBack: 1 }).map((item) => [item.qty, item.include]),
     [[0, false], [1, true], [3, true], [0, false]],
   );
 });
@@ -81,6 +148,48 @@ test("訳せない言葉を知らせ、登録した訳で直る", () => {
 test("画面で直した内容を優先する", () => {
   const [item] = run(["1,ナミ 【OP01-016】,ワンピースカード,,A,100,1,表示,a.jpg,"], {}, {}, { "a-1": { title: "My Nami", include: true, kind: "psa" } });
   assert.deepEqual([item.title, item.include, item.kind], ["My Nami", true, "psa"]);
+});
+
+test("手直しと確認済みを次の変換でも使い、商品名が変わったら使わない", () => {
+  const line = (name: string, photo = "a.jpg", stock = 5) => [`1,${name},ワンピースカード,,A,100,${stock},表示,${photo},`];
+  const name = "謎の人 【P-038】";
+  const [first] = run(line(name));
+  assert.ok(first.warnings.some((warning) => warning.includes("公式の英語リスト")));
+
+  // 確認済みにした警告は次から出ない。あとから増えた警告は出る
+  const confirmed = { "a-1": changeEdit(first, { confirmed: first.warnings }) };
+  const [again] = run(line(name), {}, {}, confirmed);
+  assert.deepEqual([again.warnings, again.confirmed], [[], first.warnings]);
+  assert.deepEqual(run(line(name, ""), {}, {}, confirmed)[0].warnings, ["写真なし"]);
+
+  // 続けて直しても、前に直した内容が残る
+  const titled = { "a-1": changeEdit(again, { title: "Mystery P-038" }) };
+  const [kept] = run(line(name), {}, {}, titled);
+  assert.deepEqual([kept.title, kept.warnings], ["Mystery P-038", []]);
+
+  // 商品名が変わったら、違うカードかもしれないので確認に戻す。確かめ直せばまた消える
+  const [renamed] = run(line("ナミ 【OP01-016】"), {}, {}, titled);
+  assert.match(renamed.title, /^Nami OP01-016/);
+  assert.match(renamed.warnings.join(), /商品名が変わった.*Mystery P-038/);
+  const recheck = { "a-1": changeEdit(renamed, { confirmed: renamed.warnings }) };
+  assert.deepEqual(run(line("ナミ 【OP01-016】"), {}, {}, recheck)[0].warnings, []);
+});
+
+test("書き出さない商品を覚え、まとめて外した分は覚えない", () => {
+  const line = (name = "ナミ 【OP01-016】", stock = 5) => [`1,${name},ワンピースカード,,A,100,${stock},表示,a.jpg,`];
+  const [item] = run(line());
+  const off = changeEdit(item, { include: false });
+  assert.equal(run(line(), {}, {}, { "a-1": off })[0].include, false);
+  assert.equal(run(line("ナミ 【SR】【OP01-016】"), {}, {}, { "a-1": off })[0].include, false);
+  // 自動の判定と同じに戻したら覚えない。在庫が切れれば自動で外れる
+  const on = changeEdit(run(line(), {}, {}, { "a-1": off })[0], { include: true });
+  assert.equal(on.include, undefined);
+  assert.equal(run(line(undefined, 0), {}, {}, { "a-1": on })[0].include, false);
+  // 「全部外す」のあとで1つだけ選ぶ
+  const [bulk] = run(line(), {}, {}, { "a-1": { pick: false } });
+  assert.equal(bulk.include, false);
+  const one = changeEdit(bulk, { include: true });
+  assert.deepEqual([one.pick, run(line(), {}, {}, { "a-1": one })[0].include], [undefined, true]);
 });
 
 test("ShopifyのCSVは列数がそろい、2枚目の写真は次の行に入る", () => {
