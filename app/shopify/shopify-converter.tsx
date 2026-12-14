@@ -33,18 +33,6 @@ const FIELDS: [string, Field[]][] = [
   ["ゲーム", [
     ["game", "カテゴリにゲーム名がない商品のゲーム", "text"],
   ]],
-  ["価格", [
-    ["currency", "Shopifyの店の通貨", { JPY: "日本円", USD: "米ドル", EUR: "ユーロ" }],
-    ["rate", "1通貨が何円か（日本円なら1）", "number"],
-    ["markup", "上乗せ（％）", "number"],
-    ["rounding", "切り上げの単位", "number"],
-    ["minPrice", "出品する最低価格（海外価格）", "number"],
-    ["exTax", "消費税10％を除いてから計算する", "check"],
-  ]],
-  ["在庫", [
-    ["keepBack", "国内に残す枚数", "number"],
-    ["maxQty", "海外に出す上限（1商品あたり。0は上限なし）", "number"],
-  ]],
   ["書き出さない商品", [
     ["skipZero", "海外に出す在庫がない", "check"],
     ["skipHidden", "おちゃのこで非公開・準備中", "check"],
@@ -142,14 +130,6 @@ export function ShopifyConverter({ initialWords, initialEdits }: {
     } else changeSettings({ [key]: value });
   }
 
-  function changeCurrency(currency: string) {
-    // 通貨に合わないレートと切り上げ単位を残さない
-    changeSettings(
-      currency === "JPY"
-        ? { currency, rate: 1, rounding: 10 }
-        : { currency, rate: settings.rate === 1 ? 150 : settings.rate, rounding: 0.5 },
-    );
-  }
 
   const items = useMemo(() => convertToShopify(rows, settings, words, edits), [rows, settings, words, edits]);
   const missing = useMemo(() => missingWords(items), [items]);
@@ -336,7 +316,7 @@ export function ShopifyConverter({ initialWords, initialEdits }: {
                         <select
                           name={key}
                           value={String(settings[key])}
-                          onChange={(event) => key === "currency" ? changeCurrency(event.target.value) : changeSettings({ [key]: event.target.value })}
+                          onChange={(event) => changeSettings({ [key]: event.target.value })}
                         >
                           {Object.entries(type).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
                         </select>
@@ -356,9 +336,7 @@ export function ShopifyConverter({ initialWords, initialEdits }: {
               </div>
             </fieldset>
           ))}
-          {settings.currency !== "JPY" && (
-            <p className="notice">為替は自動で取りません。「1通貨が何円か」を、その日のレートに直してください。</p>
-          )}
+          <p className="subtitle">価格は国内と同じ（日本円）、在庫は在庫管理（admin）から自動で連携するので、ここでは決めません。</p>
         </div>
       </section>
 

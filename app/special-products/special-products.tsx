@@ -5,22 +5,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sendJson } from "@/lib/post-json";
 import { buildCustomsCsv, buildShopifyCsv, DEFAULT_SHOPIFY_SETTINGS } from "@/lib/shopify-csv";
 import {
-  BOX_TYPES, GAMES, japaneseTitle, LANGUAGES, lookupNames, normalizeCardNumber, normalizeSetCode, readImages, suggestCode,
+  BOX_TYPES, type BoxType, GAMES, japaneseTitle, LANGUAGES, lookupNames, normalizeCardNumber, normalizeSetCode, readImages, suggestCode,
   specialProductSchema, toShopifyItem, type SpecialInput, type SpecialProduct,
 } from "@/lib/special-products";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
 import { PSA_DAILY_LIMIT, type PsaLabel } from "@/lib/psa";
 import { loadSettings, saveFile } from "../shopify/browser";
 
-const DEPARTMENTS_KEY = "cardflow.special.departments";
 
 // 入力中は数字も文字のまま持つ
 type Form = Omit<SpecialInput, "price" | "overseas_price" | "cost" | "quantity" | "weight" | "images"> &
   Record<"price" | "overseas_price" | "cost" | "quantity" | "weight" | "images", string>;
 
-const emptyForm = (kind: "psa" | "box"): Form => ({
+const emptyForm = (kind: "psa" | "box", boxType: BoxType | "" = kind === "box" ? "box" : ""): Form => ({
   kind, code: "", game: "ワンピースカード", language: "ja", name: "", name_en: "", set_code: "", card_number: "", features: "",
-  cert_number: "", grade: kind === "psa" ? "10" : "", box_type: kind === "box" ? "box" : "", shrink: true, title_ja: "", title_en: "",
+  cert_number: "", grade: kind === "psa" ? "10" : "", box_type: boxType, shrink: true, title_ja: "", title_en: "",
   price: "", overseas_price: "", cost: "", quantity: "1", weight: "", images: "",
 });
 
@@ -56,17 +55,17 @@ async function request(url: string, method: string, body: unknown) {
 
 const isPsaImage = (line: string) => /\/api\/psa-images\/[0-9a-f]{32}\.jpg$/.test(line);
 
-export function SpecialProducts({ kind, initial, words, psaReady }: {
+export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, words, psaReady }: {
   kind: "psa" | "box";
+  boxTypes?: readonly BoxType[];
   initial: SpecialProduct[];
   words: Record<string, string>;
   psaReady: boolean;
 }) {
   const [products, setProducts] = useState(initial);
-  const [form, setForm] = useState<Form>(emptyForm(kind));
+  const [form, setForm] = useState<Form>(emptyForm(kind, kind === "box" ? boxTypes[0] : ""));
   const [editing, setEditing] = useState<SpecialProduct | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [departments, setDepartments] = useState({ psa: "", box: "" });
   const [settings, setSettings] = useState(DEFAULT_SHOPIFY_SETTINGS);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -77,25 +76,10 @@ export function SpecialProducts({ kind, initial, words, psaReady }: {
 
   useEffect(() => {
     setSettings(loadSettings());
-    try {
-      const saved = JSON.parse(localStorage.getItem(DEPARTMENTS_KEY) || "{}");
-      setDepartments({ psa: String(saved.psa ?? ""), box: String(saved.box ?? "") });
-    } catch {
-      // 読めないときは空のまま使う
-    }
   }, []);
 
   const set = (change: Partial<Form>) => setForm((current) => ({ ...current, ...change }));
 
-  function changeDepartment(change: Partial<typeof departments>) {
-    const next = { ...departments, ...change };
-    setDepartments(next);
-    try {
-      localStorage.setItem(DEPARTMENTS_KEY, JSON.stringify(next));
-    } catch {
-      // 保存できなくても書き出せる
-    }
-  }
 
   // 型番・弾が決まったら、公式の名前を入れる。違う名前にしたいときは、そのあとで直せる
   function commitCode(value: string) {
@@ -104,7 +88,7 @@ export function SpecialProducts({ kind, initial, words, psaReady }: {
     if (code === (isPsa ? form.card_number : form.set_code) && form.name) return;
     const names = lookupNames(form.game, form.kind, code);
     set({
-      ...(isPsa ? { card_number: code } : { set_code: code, ...(code.startsWith("ST-") ? { box_type: "deck" as const } : {}) }),
+      ...(isPsa ? { card_number: code } : { set_code: code }),
       ...(names ? { name: names[0], name_en: isPsa ? "" : names[1] } : {}),
     });
   }
@@ -208,7 +192,7 @@ export function SpecialProducts({ kind, initial, words, psaReady }: {
 
   function startNew() {
     setEditing(null);
-    setForm(emptyForm(kind));
+    setForm(emptyForm(kind, kind === "box" ? boxTypes[0] : ""));
     setLabel(null);
     setFormMessage(null);
   }
@@ -239,7 +223,7 @@ export function SpecialProducts({ kind, initial, words, psaReady }: {
     try {
       const ids = chosen.map((product) => product.id);
       if (target === "smaregi") {
-        const response = await request("/api/special-products/smaregi", "POST", { ids, departments });
+        const response = await request("/api/special-products/smaregi", "POST", { ids });
         saveFile(`smaregi-${kind}-${today()}.csv`, await response.arrayBuffer());
       } else saveFile(`shopify-${kind}-${today()}.csv`, buildShopifyCsv(shopify, settings));
       await sendJson("/api/special-products/exported", { ids, target });
@@ -308,12 +292,14 @@ export function SpecialProducts({ kind, initial, words, psaReady }: {
               </>
             ) : (
               <>
-                <label>
-                  種類
-                  <select name="box_type" value={form.box_type} onChange={(event) => set({ box_type: event.target.value as Form["box_type"] })}>
-                    {Object.entries(BOX_TYPES).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-                  </select>
-                </label>
+                {boxTypes.length > 1 && (
+                  <label>
+                    種類
+                    <select name="box_type" value={form.box_type} onChange={(event) => set({ box_type: event.target.value as Form["box_type"] })}>
+                      {boxTypes.map((value) => <option key={value} value={value}>{BOX_TYPES[value]}</option>)}
+                    </select>
+                  </label>
+                )}
                 {input("set_code", "弾のコード", { ref: first, list: "sets", placeholder: "OP-18", onBlur: (event) => commitCode(event.target.value) })}
                 {input("name", "弾の名前（必須。コードを入れると自動）")}
                 {input("name_en", "弾の英語名")}
@@ -379,10 +365,6 @@ export function SpecialProducts({ kind, initial, words, psaReady }: {
         <div className="panelHeader"><h2>2. 選んで書き出す（{products.length.toLocaleString()}件）</h2></div>
         <div className="shopifyBody">
           <div className="shopifyFields">
-            <label>
-              スマレジの部門ID（{isPsa ? "PSA" : "BOX"}）
-              <input type="text" inputMode="numeric" value={departments[kind]} onChange={(event) => changeDepartment({ [kind]: event.target.value })} />
-            </label>
             <label>
               絞り込み
               <input type="search" placeholder="商品名・商品コード" value={search} onChange={(event) => setSearch(event.target.value)} />

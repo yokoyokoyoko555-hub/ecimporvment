@@ -36,13 +36,13 @@ const TYPES: Record<Kind, string> = {
 export const DEFAULT_SHOPIFY_SETTINGS = {
   // カテゴリにゲーム名がない CSV（「ブースターパック」など）のゲーム
   game: "ワンピースカード",
+  // 価格は国内と同じ（日本円・上乗せなし）、在庫は admin から自動で連携するので、ここは画面で変えない（FIXED_SHOPIFY_SETTINGS）
   currency: "JPY",
   rate: 1,
   markup: 0,
   exTax: false,
-  rounding: 10,
+  rounding: 1,
   minPrice: 0,
-  // 海外の在庫は、おちゃのこの通販在庫と同じ数にする
   maxQty: 0, // 0 は上限なし
   keepBack: 0,
   status: "draft",
@@ -251,6 +251,9 @@ function officialOnePieceName(base: string, cardNumber: string): { name: string;
   if (card) return { name, warning: `商品名と型番が合わない（公式の${cardNumber}は「${card[0]}」${card[1]}）` };
   return { name, warning: cardNumber ? `公式の英語リストに${cardNumber}がない（英語名を確認）` : "" };
 }
+
+/** 画面で変えない設定（前にブラウザに保存した値があっても使わない） */
+export const FIXED_SHOPIFY_SETTINGS = ["currency", "rate", "markup", "exTax", "rounding", "minPrice", "maxQty", "keepBack"] as const;
 
 export function convertPrice(yen: number, settings: ShopifySettings) {
   const base = settings.exTax ? yen / 1.1 : yen;

@@ -1,4 +1,4 @@
-import { DEFAULT_SHOPIFY_SETTINGS, type ShopifySettings } from "@/lib/shopify-csv";
+import { DEFAULT_SHOPIFY_SETTINGS, FIXED_SHOPIFY_SETTINGS, type ShopifySettings } from "@/lib/shopify-csv";
 
 export const STORAGE_KEY = "cardflow.shopify.settings.v3";
 // 傷ありを出さない・HSコードが空の初期値だった版。この2つ以外の設定だけ引き継ぐ
@@ -25,7 +25,7 @@ export function loadSettings(): ShopifySettings {
     }
     for (const key of Object.keys(settings) as (keyof ShopifySettings)[])
       if (typeof saved[key] === typeof settings[key] && !OLD_CONDITIONS.includes(String(saved[key])))
-        Object.assign(settings, { [key]: saved[key] });
+        if (!(FIXED_SHOPIFY_SETTINGS as readonly string[]).includes(key)) Object.assign(settings, { [key]: saved[key] });
   } catch {
     // 読めないときは初期値を使う
   }

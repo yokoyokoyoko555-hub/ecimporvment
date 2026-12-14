@@ -175,7 +175,8 @@ test("準備中・価格なし・重複は書き出さず、傷ありは設定�
 
 test("価格を換算して切り上げる", () => {
   assert.equal(convertPrice(1100, { ...DEFAULTS, exTax: true }), "1000");
-  assert.equal(convertPrice(1001, DEFAULTS), "1010");
+  assert.equal(convertPrice(1001, DEFAULTS), "1001"); // 国内と同じ価格のまま
+  assert.equal(convertPrice(1001, { ...DEFAULTS, rounding: 10 }), "1010");
   assert.equal(convertPrice(1500, { ...DEFAULTS, currency: "EUR", rate: 150, markup: 10, rounding: 0.5 }), "11.00");
 });
 

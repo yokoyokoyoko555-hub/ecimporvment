@@ -7,14 +7,24 @@ import { DEFAULT_TRANSLATIONS } from "./shopify-translations";
 // PSA 鑑定品と未開封 BOX。おちゃのこには出さず、スマレジと Shopify に同じ商品コードで登録する
 
 export const LANGUAGES = { ja: "日本語版", en: "英語版", zh: "中国版", ko: "韓国版" } as const;
-export const BOX_TYPES = { box: "BOX", case: "カートン", deck: "デッキ" } as const;
+export const BOX_TYPES = { box: "BOX", case: "カートン", file: "ファイル", other: "その他" } as const;
+export type BoxType = keyof typeof BOX_TYPES;
+// 未開封の画面（メニュー）ごとに扱う種類。BOX の画面は BOX・カートン、ファイルとその他は別の画面
+export const SEALED_SECTIONS = {
+  box: { path: "/sealed-boxes", title: "未開封BOX", types: ["box", "case"] },
+  file: { path: "/sealed-files", title: "未開封ファイル", types: ["file"] },
+  other: { path: "/sealed-other", title: "その他未開封品", types: ["other"] },
+} as const satisfies Record<string, { path: string; title: string; types: readonly BoxType[] }>;
+export type SealedSection = keyof typeof SEALED_SECTIONS;
+// スマレジの部門ID（2026-12-15 決定）。PSA 19、未開封BOX 16（カートンも）、未開封ファイル 17、その他未開封品 20
+const SMAREGI_DEPARTMENTS = { psa: "19", box: "16", case: "16", file: "17", other: "20" } as const;
 export const GAMES = [
   "ワンピースカード", "ポケモンカード", "ドラゴンボール", "デジモンカードゲーム", "遊戯王",
   "ディズニー・ロルカナ", "ハリー・ポッター カードゲーム", "ハイキュー!!バボカ!!BREAK", "Xross Stars",
 ] as const;
 
 const ENGLISH_LANGUAGES = { ja: "Japanese", en: "English", zh: "Chinese", ko: "Korean" } as const;
-const CODE_PREFIX = { box: "BOX", case: "CTN", deck: "DECK" } as const;
+const CODE_PREFIX = { box: "BOX", case: "CTN", file: "FILE", other: "ETC" } as const;
 
 const text = (max: number) => z.string().trim().max(max).default("");
 const yen = z.number().int().max(100_000_000);
@@ -33,7 +43,7 @@ export const specialProductSchema = z
     features: text(100),
     cert_number: text(12),
     grade: text(4),
-    box_type: z.enum(["", "box", "case", "deck"]).default(""),
+    box_type: z.enum(["", "box", "case", "file", "other"]).default(""),
     shrink: z.boolean().default(true),
     title_ja: text(85),
     title_en: text(255),
@@ -50,7 +60,7 @@ export const specialProductSchema = z
       if (!/^\d{5,12}$/.test(value.cert_number)) fail("PSAの鑑定番号を数字で入力してください");
       if (!/^(?:10|[1-9](?:\.5)?)$/.test(value.grade)) fail("グレードを入力してください（例: 10）");
       if (value.quantity > 1) fail("PSAは1枚ずつ別の商品にするので、数は1までです");
-    } else if (!value.box_type) fail("BOX・カートン・デッキのどれかを選んでください");
+    } else if (!value.box_type) fail("BOX・カートン・ファイル・その他のどれかを選んでください");
     if (japaneseTitle(value).length > 85) fail("商品名が長すぎます（85文字まで）");
   });
 
@@ -111,15 +121,17 @@ export function japaneseTitle(value: Draft) {
   const language = value.language === "ja" ? "" : mark(LANGUAGES[value.language]);
   if (value.kind === "psa")
     return `${mark(`PSA${value.grade}`)}${value.name}${mark(value.features)}${mark(value.card_number)}${language}`;
-  const isDeck = value.box_type === "deck";
-  const type = value.box_type && !isDeck ? BOX_TYPES[value.box_type] : "";
-  const label = isDeck ? (value.set_code.startsWith("ST") ? "スタートデッキ" : "デッキ") : series(value.set_code)[0];
+  // BOX・カートンは「ブースターパック 名前 BOX」。ファイル・その他は名前のまま（名前に「ファイル」などを入れる）
+  const sealedBox = value.box_type === "box" || value.box_type === "case";
+  const type = sealedBox ? BOX_TYPES[value.box_type as "box" | "case"] : "";
+  const label = sealedBox ? series(value.set_code)[0] : "";
   return `${[label, value.name, type].filter(Boolean).join(" ")}${mark(value.set_code)}${language}${value.shrink ? "" : "【シュリンクなし】"}`;
 }
 
 /** BOX の英語の商品名。PSA は Shopify の変換（公式の英語名と辞書）に任せる */
 function boxTitle(value: SpecialInput) {
-  const label = value.box_type === "deck" ? (value.set_code.startsWith("ST") ? "Starter Deck" : "Deck") : `${series(value.set_code)[1]} ${value.box_type === "case" ? "Case" : "Box"}`.trim();
+  const label = value.box_type === "box" || value.box_type === "case"
+    ? `${series(value.set_code)[1]} ${value.box_type === "case" ? "Case" : "Box"}`.trim() : "";
   const version = ENGLISH_LANGUAGES[value.language];
   return [
     value.name_en || value.name, value.set_code, label, value.shrink ? "" : "(No Shrink Wrap)",
@@ -170,6 +182,10 @@ export function toShopifyItem(value: SpecialProduct, settings: ShopifySettings, 
 const toSjisText = (value: string) =>
   value.replace(/〜/g, "～").replace(/−/g, "－").replace(/[–—]/g, "―").replace(/‼/g, "!!").replace(/\s+/g, " ");
 
+/** スマレジの部門ID */
+export const smaregiDepartment = (value: Pick<SpecialInput, "kind" | "box_type">) =>
+  value.kind === "psa" ? SMAREGI_DEPARTMENTS.psa : value.box_type ? SMAREGI_DEPARTMENTS[value.box_type] : "";
+
 /** スマレジの商品CSV（7列）の行 */
-export const toSmaregiRow = (value: SpecialInput, departmentId: string) =>
-  ["", departmentId, value.code, toSjisText(japaneseTitle(value)), value.cost === null ? "" : String(value.cost), String(value.price), "0"];
+export const toSmaregiRow = (value: SpecialInput) =>
+  ["", smaregiDepartment(value), value.code, toSjisText(japaneseTitle(value)), value.cost === null ? "" : String(value.cost), String(value.price), "0"];

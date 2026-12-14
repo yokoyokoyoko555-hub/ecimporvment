@@ -21,10 +21,10 @@ test("スマレジとShopifyに同じ商品コードで出す", () => {
   for (const value of [psa(), box()]) {
     const [header, row] = parseCsvRows(buildShopifyCsv([item(value)], DEFAULT_SHOPIFY_SETTINGS));
     assert.equal(row[header.indexOf("SKU")], value.code);
-    assert.equal(toSmaregiRow(value, "5")[2], value.code);
+    assert.equal(toSmaregiRow(value)[2], value.code);
   }
-  assert.deepEqual(toSmaregiRow(psa({ cost: 30000 }), "5"), [
-    "", "5", "PSA-12345678", "【PSA10】モンキー・D・ルフィ【スーパーパラレル】【OP09-119】", "30000", "50000", "0",
+  assert.deepEqual(toSmaregiRow(psa({ cost: 30000 })), [
+    "", "19", "PSA-12345678", "【PSA10】モンキー・D・ルフィ【スーパーパラレル】【OP09-119】", "30000", "50000", "0",
   ]);
 });
 
@@ -54,10 +54,12 @@ test("BOXの商品名と、シュリンク・言語の違い", () => {
   const other = box({ shrink: false, language: "en", box_type: "case" });
   assert.equal(item(other).title, "The Dominance of God OP-18 Booster Case (No Shrink Wrap) - English One Piece Card Game");
   assert.equal(suggestCode(other), "CTN-OP18-EN-NS");
-  assert.equal(
-    item(box({ code: "DECK-ST01", set_code: "ST-01", name: "麦わらの一味", name_en: "Straw Hat Crew", box_type: "deck" })).title,
-    "Straw Hat Crew ST-01 Starter Deck - Japanese One Piece Card Game",
-  );
+  // 部門IDは種類で決まる: BOX・カートン 16、ファイル 17、その他 20
+  assert.deepEqual(["box", "case", "file", "other"].map((type) => toSmaregiRow(box({ box_type: type as "box" }))[1]), ["16", "16", "17", "20"]);
+  const file = box({ code: "FILE-OP18", box_type: "file", name: "9ポケットファイル", name_en: "9-Pocket Binder" });
+  assert.equal(japaneseTitle(file), "9ポケットファイル【OP-18】");
+  assert.equal(item(file).title, "9-Pocket Binder OP-18 - Japanese One Piece Card Game");
+  assert.equal(suggestCode({ ...file, box_type: "other" }), "ETC-OP18");
 });
 
 test("海外の価格を決めたら上乗せせず、在庫の設定にも左右されない", () => {
