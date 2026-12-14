@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lookupPsaCert, readPsaResponse } from "../lib/psa";
+import { lookupPsaCert, lookupPsaImages, readPsaImages, readPsaResponse } from "../lib/psa";
 
 const body = (change = {}) => ({
   IsValidRequest: true, ServerMessage: "Request successful",
@@ -12,7 +12,10 @@ const body = (change = {}) => ({
 
 test("PSAのラベルから、型番・言語・グレード・特徴を読む", () => {
   const label = readPsaResponse(body(), "12345678");
-  assert.deepEqual(label.found, { game: "ワンピースカード", language: "ja", card_number: "OP09-119", features: "パラレル" });
+  assert.deepEqual(label.found, {
+    game: "ワンピースカード", language: "ja", card_number: "OP09-119", features: "パラレル",
+    title_en: "2024 ONE PIECE JAPANESE OP09-EMPERORS IN THE NEW WORLD #119 MONKEY D. LUFFY ALTERNATE ART PSA 10",
+  });
   assert.deepEqual([label.grade, label.notes], ["10", []]);
   assert.equal(readPsaResponse(body({ CardGrade: "MINT 9" }), "12345678").grade, "9");
   assert.equal(readPsaResponse(body({ CardGrade: "NM-MT+ 8.5" }), "12345678").grade, "8.5");
@@ -34,16 +37,33 @@ test("見つからない番号・違う番号・読めない応答・エラー�
   assert.throws(() => readPsaResponse(null, "1"), /読めませんでした/);
   let sent: [string, string] | undefined;
   const reply = (status: number, data: unknown = null): typeof fetch => async (url, init) => {
-    sent = [String(url), new Headers(init?.headers).get("authorization") ?? ""];
+    sent = [String(url), new Headers(init?.headers).get("x-api-key") ?? ""];
     return new Response(status === 204 ? null : JSON.stringify(data), { status });
   };
   assert.equal((await lookupPsaCert("12345678", "key", reply(200, body()))).grade, "10");
-  assert.deepEqual(sent, ["https://api.psacard.com/publicapi/cert/GetByCertNumber/12345678", "bearer key"]);
-  await assert.rejects(lookupPsaCert("12345678", "key", reply(429)), /100回/);
+  assert.deepEqual(sent, ["https://api.psacard.com/publicapi/cert/GetByCertNumber/12345678", "key"]);
+  await assert.rejects(lookupPsaCert("12345678", "key", reply(429)), /25回/);
   await assert.rejects(lookupPsaCert("12345678", "key", reply(500)), /鍵を確認/);
   const answer = (body: string) => async () => new Response(body, { status: 403 });
   await assert.rejects(lookupPsaCert("12345678", "key", answer("<html><title>Just a moment...</title></html>")), /止められました.*Just a moment/);
   await assert.rejects(lookupPsaCert("12345678", "key", answer('"Not approved"')), /断られました.*Not approved/);
   await assert.rejects(lookupPsaCert("12345678", "key", answer('{"Message":"Access to this API is limited to approved customers."}')), /承認がまだ/);
   await assert.rejects(lookupPsaCert("12345678", "key", reply(204)), /見つかりません/);
+});
+
+test("PSAの写真のURLを表と裏に分ける", async () => {
+  const list = [
+    { IsFrontImage: true, ImageURL: "https://example.com/front.jpg" },
+    { IsFrontImage: false, ImageURL: "https://example.com/back.jpg" },
+    { IsFrontImage: false, ImageURL: "http://example.com/insecure.jpg" },
+  ];
+  assert.deepEqual(readPsaImages(list), { front: "https://example.com/front.jpg", back: "https://example.com/back.jpg" });
+  assert.deepEqual(readPsaImages(null), {});
+  let url = "";
+  const images = await lookupPsaImages("12345678", "key", async (input) => {
+    url = String(input);
+    return new Response(JSON.stringify(list.slice(0, 1)));
+  });
+  assert.equal(url, "https://api.psacard.com/publicapi/cert/GetImagesByCertNumber/12345678");
+  assert.deepEqual(images, { front: "https://example.com/front.jpg" });
 });

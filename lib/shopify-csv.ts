@@ -404,7 +404,7 @@ function convertRow(
     ["Card number", parsed.cardNumber],
     ["Language", language],
     ["Grade", kind === "psa" && parsed.grade ? `PSA ${parsed.grade}` : ""],
-    ["PSA certification number", kind === "psa" ? row["鑑定番号"] : ""],
+    // 鑑定番号はお客さんに見せない（写真の番号もぼかしている）
     ["Condition", kind === "single" ? conditionLabel(condition, settings) : kind === "box" ? row["英語の状態"] : ""],
   ];
   const description =

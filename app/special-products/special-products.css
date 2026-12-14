@@ -8,3 +8,5 @@
 .special .state{white-space:nowrap;font-size:12px}
 .special .rowButtons{display:flex;gap:6px}
 .special .rowButtons .button{padding:6px 10px;font-size:12px;white-space:nowrap}
+.special .psaImages{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.special .psaImages img{height:220px;border-radius:6px;border:1px solid #cfd8d4}

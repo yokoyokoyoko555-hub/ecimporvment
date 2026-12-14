@@ -160,6 +160,9 @@ export function toShopifyItem(value: SpecialProduct, settings: ShopifySettings, 
       },
     },
   );
+  // Shopify の URL（handle）に鑑定番号を出さないように、PSA は登録の番号で作る
+  if (value.kind === "psa") item.handle = ["psa", value.card_number, value.grade && `${value.grade}`, value.id]
+    .map((part) => String(part).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")).filter(Boolean).join("-");
   return item;
 }
 

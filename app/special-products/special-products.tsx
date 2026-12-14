@@ -9,7 +9,7 @@ import {
   specialProductSchema, toShopifyItem, type SpecialInput, type SpecialProduct,
 } from "@/lib/special-products";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
-import type { PsaLabel } from "@/lib/psa";
+import { PSA_DAILY_LIMIT, type PsaLabel } from "@/lib/psa";
 import { loadSettings, saveFile } from "../shopify/browser";
 
 const DEPARTMENTS_KEY = "cardflow.special.departments";
@@ -53,6 +53,8 @@ async function request(url: string, method: string, body: unknown) {
   const result = await response.json().catch(() => null);
   throw new Error(result?.error || "処理に失敗しました。時間をおいてやり直してください");
 }
+
+const isPsaImage = (line: string) => /\/api\/psa-images\/[0-9a-f]{32}\.jpg$/.test(line);
 
 export function SpecialProducts({ kind, initial, words, psaReady }: {
   kind: "psa" | "box";
@@ -122,10 +124,30 @@ export function SpecialProducts({ kind, initial, words, psaReady }: {
       const next = result as PsaLabel;
       const names = next.found.card_number ? lookupNames(next.found.game ?? form.game, "psa", next.found.card_number) : null;
       // 前のカードの内容が残らないように、わからなかった項目は空にする
-      set({ card_number: "", features: "", ...next.found, cert_number: cert, grade: next.grade, name: names?.[0] ?? "" });
+      set({ card_number: "", features: "", title_en: "", ...next.found, cert_number: cert, grade: next.grade, name: names?.[0] ?? "" });
       setLabel(next);
     } catch (error) {
       setFormMessage({ error: true, text: message(error) });
+      return;
+    } finally {
+      setBusy(false);
+    }
+    await loadPsaImages();
+  }
+
+  // PSA の写真を取り、鑑定番号・バーコード・QR をぼかしたものを写真の欄の先頭に入れる（前に取った PSA の写真は外す）
+  async function loadPsaImages() {
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/special-products/psa/${encodeURIComponent(cert)}/images`, { method: "POST" });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || "PSAの写真を取り込めませんでした");
+      setForm((current) => ({
+        ...current,
+        images: [...(result.urls as string[]), ...current.images.split("\n").map((line) => line.trim()).filter((line) => line && !isPsaImage(line))].join("\n"),
+      }));
+    } catch (error) {
+      setFormMessage({ error: true, text: `写真: ${message(error)}（商品名などは入りました）` });
     } finally {
       setBusy(false);
     }
@@ -265,7 +287,7 @@ export function SpecialProducts({ kind, initial, words, psaReady }: {
           {isPsa && (
             <div className="shopifyActions">
               <button type="button" className="button secondary" disabled={busy || !psaReady || !cert} onClick={() => void lookup()}>鑑定番号をPSAで調べる</button>
-              <span className="subtitle">{psaReady ? "鑑定番号を入れて押すと、グレードや型番が入ります（無料の鍵は1日100回まで）。" : "PSAの鍵（PSA_API_TOKEN）を設定すると使えます。"}</span>
+              <span className="subtitle">{psaReady ? `鑑定番号を入れて押すと、グレード・型番・英語の商品名と、鑑定番号などをぼかしたPSAの写真が入ります（1枚で2回使います。無料の鍵は1日${PSA_DAILY_LIMIT}回まで）。` : "PSAの鍵（PSA_API_TOKEN）を設定すると使えます。"}</span>
             </div>
           )}
           {label && label.cert === cert && (
@@ -325,6 +347,15 @@ export function SpecialProducts({ kind, initial, words, psaReady }: {
               写真（1行に1つ。おちゃのこの画像管理に入れた画像のファイル名か、https:// で始まるURL。空でもよく、あとからShopifyの画面で足せます）
               <textarea name="images" placeholder="psa-12345678.jpg" value={form.images} onChange={(event) => set({ images: event.target.value })} />
             </label>
+            {form.images.split("\n").some((line) => isPsaImage(line.trim())) && (
+              <div className="wide psaImages">
+                {form.images.split("\n").map((line) => line.trim()).filter(isPsaImage).map((url) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <a key={url} href={url} target="_blank" rel="noreferrer"><img src={url} alt="PSAの写真（鑑定番号などをぼかしたもの）" /></a>
+                ))}
+                <span className="subtitle">鑑定番号・バーコード・QRコードが隠れているか確かめてください。ずれていたら写真の欄から外して、自分で撮った写真を入れてください。</span>
+              </div>
+            )}
             {input("title_ja", "日本語の商品名を直す（空なら自動）", { maxLength: 85 })}
             {input("title_en", "英語の商品名を直す（空なら自動）", { maxLength: 255 })}
           </div>

@@ -34,7 +34,10 @@ test("PSAの英語名・種類・鑑定番号・重さ", () => {
   assert.deepEqual([result.kind, result.qty, result.weight, result.price], ["psa", 1, 120, "50000"]);
   assert.match(result.tags, /Graded Card/);
   assert.match(result.tags, /OP-09/);
-  assert.match(result.description, /PSA certification number:<\/strong> 12345678/);
+  // 鑑定番号は、説明にも URL（handle）にも出さない
+  assert.doesNotMatch(result.description, /12345678|certification/);
+  assert.doesNotMatch(result.handle, /12345678/);
+  assert.match(result.handle, /^psa-op09-119-10-/);
   assert.deepEqual(result.warnings, ["写真なし"]);
   assert.match(item(psa({ language: "en" })).title, /- English One Piece Card Game$/);
 });

@@ -22,6 +22,8 @@ test("ログイン後は、このサイトの中にしか移動しない", () =>
 
 test("ログインなしで開けるのは決めたものだけ", () => {
   assert.ok(["/login", "/api/health", "/api/auth/login", "/api/auth/setup"].every(isPublicPath));
+  assert.ok(isPublicPath(`/api/psa-images/${"a".repeat(32)}.jpg`));
+  assert.ok(!["/api/psa-images/1.jpg", `/api/psa-images/${"a".repeat(32)}.png`].some(isPublicPath));
   assert.ok(!["/", "/products", "/api/exports", "/api/auth/password", "/api/accounts", "/api/health/x", "/login/x"].some(isPublicPath));
 });
 
