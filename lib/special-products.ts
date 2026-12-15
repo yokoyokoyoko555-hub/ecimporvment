@@ -47,7 +47,7 @@ export const specialProductSchema = z
     shrink: z.boolean().default(true),
     title_ja: text(85),
     title_en: text(255),
-    price: yen.positive("店頭の価格を入力してください"),
+    price: yen.positive("販売価格を入力してください"),
     overseas_price: yen.positive().nullable(),
     cost: yen.nonnegative().nullable(),
     quantity: z.number().int().min(0).max(9999),

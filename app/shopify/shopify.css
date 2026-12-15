@@ -3,7 +3,7 @@
 .shopifyBody p{margin:0}
 .shopifyBody input:not([type=checkbox]):not([type=file]),.shopifyBody select{border:1px solid #cfd8d4;border-radius:9px;padding:9px 11px;font:inherit;font-size:14px;background:white;max-width:100%}
 .shopifyDrop{display:grid;gap:12px;justify-items:center;border:2px dashed #cfd8d4;border-radius:12px;padding:28px;text-align:center}
-.shopifyError{color:#b3261e;font-weight:700}
+.shopifyError{color:#b3261e;font-weight:700;overflow-wrap:anywhere}
 .shopify fieldset{border:0;padding:0;margin:0;min-width:0}
 .shopify legend{font-weight:700;font-size:14px;padding:0;margin-bottom:8px}
 .shopifyFields{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px 16px;align-items:end}

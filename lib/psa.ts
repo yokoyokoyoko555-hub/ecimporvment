@@ -180,7 +180,10 @@ export async function lookupPsaImages(cert: string, token: string, request: type
   const images = readPsaImages(body);
   // 形がわからないので、取れなかったときは項目の名前と型だけを画面とログに出す（値は出さない）
   if (!images.front && !images.back) {
-    const seen = JSON.stringify(shape(body)).slice(0, 600);
+    // 全体は長いので、一番上の項目の名前と、写真らしい項目（imag・photo・pic を含む名前）の中身の形だけ
+    const top = obj(body);
+    const imageLike = Object.fromEntries(Object.entries(top).filter(([key]) => /imag|photo|pic/i.test(key)).map(([key, item]) => [key, shape(item)]));
+    const seen = `項目: ${Object.keys(top).join(", ") || typeof body} / 写真らしい項目: ${JSON.stringify(imageLike).slice(0, 500)}`;
     console.warn("PSA imaging: 写真の URL が見つからない", seen);
     throw new PsaError(`PSAの応答に写真のURLが見つかりませんでした。写真は自分で撮って入れてください（応答の形: ${seen}）`, 404);
   }
