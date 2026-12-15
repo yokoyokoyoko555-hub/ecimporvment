@@ -4,8 +4,9 @@ import type { SpecialInput } from "./special-products";
 
 // PSA 公式 API。鑑定番号からラベルの内容と写真を調べる。
 // 鍵は developer.collectors.com のアプリの鍵（x-api-key で送る）。窓口の場所が変わったときは PSA_API_BASE で変える
+// 窓口は GET https://api.collectors.com/v1/developer/certificate/{鑑定番号}（2026-12 の PSA Cert API 1.0.0）
 
-const DEFAULT_BASE = "https://api.psacard.com/publicapi/";
+const DEFAULT_BASE = "https://api.collectors.com/";
 const base = () => (process.env.PSA_API_BASE?.trim() || DEFAULT_BASE).replace(/\/?$/, "/");
 // 無料の鍵で1日に問い合わせできる回数
 export const PSA_DAILY_LIMIT = 25;
@@ -30,9 +31,35 @@ const GAMES: [RegExp, SpecialInput["game"]][] = [
 ];
 const nameKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+type Json = Record<string, unknown>;
+const obj = (value: unknown): Json => (value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {});
+const str = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
+
+/** 新しい窓口（api.collectors.com）の応答を、前の窓口と同じ形（PSACert）に直す */
+function fromDeveloperApi(response: Json): Json {
+  const spec = obj(response.specDetails);
+  const category = obj(spec.categoryDetails);
+  const subjects = Array.isArray(spec.subjectDetails) ? spec.subjectDetails.map((item) => str(obj(item).name)).filter(Boolean) : [];
+  // 仕様書にない「バラエティ」（ALTERNATE ART など）は、名前に variet を含む項目があれば使う
+  const varietyKey = Object.keys(spec).find((key) => /variet/i.test(key) && str(spec[key]));
+  const value = typeof response.gradeValue === "number" && response.gradeValue > 0 ? String(response.gradeValue) : "";
+  return {
+    PSACert: {
+      CertNumber: str(response.number),
+      Year: str(category.yearIssued),
+      Brand: str(category.setName) || str(category.baseSet),
+      CardNumber: str(spec.itemNumber),
+      Subject: subjects.join(" "),
+      Variety: varietyKey ? str(spec[varietyKey]) : "",
+      CardGrade: [str(response.gradeShortDescription) || str(response.gradeLongDescription), value].filter(Boolean).join(" "),
+    },
+  };
+}
+
 /** PSA の応答を、登録画面の項目に直す。言い切れない項目は入れずに notes で知らせる */
 export function readPsaResponse(body: unknown, cert: string): PsaLabel {
-  const response = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  let response = obj(body);
+  if ("number" in response || "specDetails" in response) response = fromDeveloperApi(response);
   const data = response.PSACert && typeof response.PSACert === "object" ? (response.PSACert as Record<string, unknown>) : null;
   if (response.IsValidRequest === false) throw new PsaError("鑑定番号の形が正しくありません", 404);
   if (!data) {
@@ -86,8 +113,7 @@ async function callPsa(path: string, token: string, request: typeof fetch) {
   let response: Response;
   try {
     response = await request(base() + path, {
-      // 新しいポータルの鍵は x-api-key。前の形（bearer）も一緒に送っておく
-      headers: { "x-api-key": token, Authorization: `bearer ${token}`, Accept: "application/json", "User-Agent": "CardFlow/1.0" },
+      headers: { "x-api-key": token, Accept: "application/json", "User-Agent": "CardFlow/1.0" },
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
@@ -95,7 +121,8 @@ async function callPsa(path: string, token: string, request: typeof fetch) {
     throw new PsaError("PSAにつながりません。時間をおいてやり直すか、手で入力してください", 502);
   }
   if (response.status === 429) throw new PsaError(`PSAに問い合わせできる回数（無料は1日${PSA_DAILY_LIMIT}回）を超えました。手で入力してください`, 429);
-  if (response.status === 204) throw new PsaError("この鑑定番号はPSAに見つかりません。番号を確認してください", 404);
+  if (response.status === 401) throw new PsaError("PSAに鍵を断られました（401）。PSA_API_TOKEN の鍵と、PSA Cert API の承認を確認してください", 502);
+  if (response.status === 404 || response.status === 204) throw new PsaError("この鑑定番号はPSAに見つかりません。番号を確認してください", 404);
   if (response.status === 403) {
     // 鍵が断られたのか、PSA の手前の防御（Cloudflare）にサーバーごと止められたのかを、返ってきた中身で見分ける
     const body = (await response.text().catch(() => "")).trim();
@@ -118,24 +145,48 @@ async function callPsa(path: string, token: string, request: typeof fetch) {
 
 /** PSA に問い合わせる。送るのは鑑定番号だけ */
 export async function lookupPsaCert(cert: string, token: string, request: typeof fetch = fetch) {
-  return readPsaResponse(await callPsa(`cert/GetByCertNumber/${cert}`, token, request), cert);
+  return readPsaResponse(await callPsa(`v1/developer/certificate/${cert}`, token, request), cert);
 }
 
 export type PsaImages = { front?: string; back?: string };
 
-/** PSA が撮ったケースの写真（表・裏）のURL。ないときは空 */
+/**
+ * PSA が撮ったケースの写真（表・裏）のURL。ないときは空。
+ * 新しい窓口の imaging の形は仕様書に書かれていないので、応答の中の https の URL を探し、
+ * 場所の名前（front / back）か、横にある「表かどうか」の印で表・裏を決める。小さい見本（thumb など）は使わない
+ */
 export function readPsaImages(body: unknown): PsaImages {
   const images: PsaImages = {};
-  for (const entry of Array.isArray(body) ? body : []) {
-    if (!entry || typeof entry !== "object") continue;
-    const { IsFrontImage, ImageURL } = entry as Record<string, unknown>;
-    if (typeof ImageURL !== "string" || !/^https:\/\//.test(ImageURL)) continue;
-    images[IsFrontImage ? "front" : "back"] ??= ImageURL;
-  }
+  const visit = (value: unknown, path: string) => {
+    if (Array.isArray(value)) return value.forEach((item, index) => visit(item, `${path}.${index}`));
+    if (!value || typeof value !== "object") return;
+    const entry = value as Json;
+    const frontFlag = Object.keys(entry).find((key) => /front/i.test(key) && typeof entry[key] === "boolean");
+    for (const [key, item] of Object.entries(entry)) {
+      const where = `${path}.${key}`.toLowerCase();
+      if (typeof item !== "string") { visit(item, where); continue; }
+      if (!/^https:\/\//.test(item) || /thumb|small|preview/.test(where)) continue;
+      const side = frontFlag ? (entry[frontFlag] ? "front" : "back") : /front|obverse/.test(where) ? "front" : /back|reverse/.test(where) ? "back" : null;
+      if (side) images[side] ??= item;
+    }
+  };
+  visit(body, "");
   return images;
 }
 
 /** 写真のURLを調べる（1回の問い合わせ） */
 export async function lookupPsaImages(cert: string, token: string, request: typeof fetch = fetch) {
-  return readPsaImages(await callPsa(`cert/GetImagesByCertNumber/${cert}`, token, request));
+  const body = await callPsa(`v1/developer/certificate/${cert}?sections=imaging`, token, request);
+  const images = readPsaImages(body);
+  // 形がわからないので、取れなかったときは項目の名前だけ残す（値は残さない）
+  if (!images.front && !images.back) console.warn("PSA imaging: 写真の URL が見つからない", JSON.stringify(shape(body)).slice(0, 1500));
+  return images;
+}
+
+/** 応答の形（項目の名前と型）だけを取り出す */
+function shape(value: unknown, depth = 0): unknown {
+  if (Array.isArray(value)) return value.length ? [shape(value[0], depth + 1)] : [];
+  if (!value || typeof value !== "object") return typeof value;
+  if (depth > 4) return "object";
+  return Object.fromEntries(Object.entries(value as Json).map(([key, item]) => [key, shape(item, depth + 1)]));
 }
