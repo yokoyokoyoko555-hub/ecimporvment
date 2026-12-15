@@ -36,7 +36,7 @@ export const specialProductSchema = z
     code: z.string().trim().toUpperCase().min(1, "PSAは鑑定番号、BOXは弾のコードを入力してください（弾のコードがない商品は、商品コードを自分で決めて入力）").regex(/^[A-Z0-9][A-Z0-9-]{0,19}$/, "商品コードは半角の英数字とハイフンで、20文字までです"),
     game: z.enum(GAMES),
     language: z.enum(["ja", "en", "zh", "ko"]),
-    name: z.string().trim().min(1, "名前を入力してください").max(100),
+    name: text(100),
     name_en: text(150),
     set_code: text(20),
     card_number: text(30),
@@ -58,9 +58,15 @@ export const specialProductSchema = z
     const fail = (message: string) => context.addIssue({ code: "custom", message });
     if (value.kind === "psa") {
       if (!/^\d{5,12}$/.test(value.cert_number)) fail("PSAの鑑定番号を数字で入力してください");
-      if (!/^(?:10|[1-9](?:\.5)?)$/.test(value.grade)) fail("グレードを入力してください（例: 10）");
+      // PSA で調べられなかったときは、日本語と英語の商品名を手で入れれば登録できる
+      const manual = Boolean(value.title_ja && value.title_en);
+      if (!manual && !value.name) fail("PSAで調べるか、日本語と英語の商品名を入力してください");
+      if (value.grade ? !/^(?:10|[1-9](?:\.5)?)$/.test(value.grade) : !manual) fail("グレードを読めません。日本語と英語の商品名を手で入力してください");
       if (value.quantity > 1) fail("PSAは1枚ずつ別の商品にするので、数は1までです");
-    } else if (!value.box_type) fail("BOX・カートン・ファイル・その他のどれかを選んでください");
+    } else {
+      if (!value.name) fail("名前を入力してください");
+      if (!value.box_type) fail("BOX・カートン・ファイル・その他のどれかを選んでください");
+    }
     if (japaneseTitle(value).length > 85) fail("商品名が長すぎます（85文字まで）");
   });
 

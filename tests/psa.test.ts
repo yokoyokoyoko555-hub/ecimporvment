@@ -87,4 +87,6 @@ test("PSAの写真のURLを表と裏に分ける", async () => {
   });
   assert.equal(url, "https://api.collectors.com/v1/developer/certificate/12345678?sections=imaging");
   assert.deepEqual(images, { front: "https://example.com/front.jpg" });
+  await assert.rejects(lookupPsaImages("12345678", "key", async () => new Response(JSON.stringify({ imaging: { photo: "https://e.com/161623076.jpg?x=1" } }))),
+    /写真のURLが見つかりません.*"imaging":\{"photo":"url\(#\.jpg\)"\}/);
 });

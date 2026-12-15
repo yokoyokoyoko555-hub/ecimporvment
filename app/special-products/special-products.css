@@ -10,3 +10,7 @@
 .special .rowButtons .button{padding:6px 10px;font-size:12px;white-space:nowrap}
 .special .psaImages{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
 .special .psaImages img{height:220px;border-radius:6px;border:1px solid #cfd8d4}
+.special .psaLookup{align-items:flex-end}
+.special .psaLookup label{display:grid;gap:4px;min-width:240px}
+.special .psaManual{margin-top:12px}
+.special .psaManual summary{cursor:pointer;font-weight:600;margin-bottom:8px}

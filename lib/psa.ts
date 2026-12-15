@@ -178,14 +178,19 @@ export function readPsaImages(body: unknown): PsaImages {
 export async function lookupPsaImages(cert: string, token: string, request: typeof fetch = fetch) {
   const body = await callPsa(`v1/developer/certificate/${cert}?sections=imaging`, token, request);
   const images = readPsaImages(body);
-  // 形がわからないので、取れなかったときは項目の名前だけ残す（値は残さない）
-  if (!images.front && !images.back) console.warn("PSA imaging: 写真の URL が見つからない", JSON.stringify(shape(body)).slice(0, 1500));
+  // 形がわからないので、取れなかったときは項目の名前と型だけを画面とログに出す（値は出さない）
+  if (!images.front && !images.back) {
+    const seen = JSON.stringify(shape(body)).slice(0, 600);
+    console.warn("PSA imaging: 写真の URL が見つからない", seen);
+    throw new PsaError(`PSAの応答に写真のURLが見つかりませんでした。写真は自分で撮って入れてください（応答の形: ${seen}）`, 404);
+  }
   return images;
 }
 
 /** 応答の形（項目の名前と型）だけを取り出す */
 function shape(value: unknown, depth = 0): unknown {
   if (Array.isArray(value)) return value.length ? [shape(value[0], depth + 1)] : [];
+  if (typeof value === "string") return /^https?:\/\//.test(value) ? `url(${value.split("?")[0].split("/").slice(-1)[0].replace(/\d{6,}/g, "#")})` : "string";
   if (!value || typeof value !== "object") return typeof value;
   if (depth > 4) return "object";
   return Object.fromEntries(Object.entries(value as Json).map(([key, item]) => [key, shape(item, depth + 1)]));

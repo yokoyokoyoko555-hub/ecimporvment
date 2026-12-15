@@ -80,6 +80,12 @@ test("入力のまちがいを止める", () => {
   for (const change of [{ code: "PSA 1" }, { cert_number: "12A" }, { grade: "11" }, { quantity: 2 }, { price: 0 }, { images: ["http://a.jp/a.jpg"] }, { images: ["https://admin28.ocnk.net/admin/?go=image-manager"] }])
     assert.equal(specialProductSchema.safeParse({ ...ok, ...change }).success, false, JSON.stringify(change));
   assert.equal(specialProductSchema.safeParse(ok).success, true);
+  // PSA で調べられなかったときは、日本語と英語の商品名を手で入れれば、カード名・グレードなしでも登録できる
+  const manual = { ...ok, name: "", grade: "" };
+  assert.equal(specialProductSchema.safeParse(manual).success, false);
+  assert.equal(specialProductSchema.safeParse({ ...manual, title_ja: "【PSA10】ナミ" }).success, false);
+  assert.equal(specialProductSchema.safeParse({ ...manual, title_ja: "【PSA10】ナミ", title_en: "NAMI PSA 10" }).success, true);
+  assert.equal(specialProductSchema.safeParse({ ...base, kind: "box", code: "BOX-1", box_type: "box", name: "" }).success, false);
   assert.deepEqual(readImages("psa 1.jpg\n\n https://example.com/b.png \nhttps://admin28.ocnk.net/admin/"), [
     "https://torecabinks.ocnk.net/data/torecabinks/product/psa%201.jpg", "https://example.com/b.png", "https://admin28.ocnk.net/admin/",
   ]);

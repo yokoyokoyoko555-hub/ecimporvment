@@ -19,7 +19,7 @@ type Form = Omit<SpecialInput, "price" | "overseas_price" | "cost" | "quantity" 
 
 const emptyForm = (kind: "psa" | "box", boxType: BoxType | "" = kind === "box" ? "box" : ""): Form => ({
   kind, code: "", game: "ワンピースカード", language: "ja", name: "", name_en: "", set_code: "", card_number: "", features: "",
-  cert_number: "", grade: kind === "psa" ? "10" : "", box_type: boxType, shrink: true, title_ja: "", title_en: "",
+  cert_number: "", grade: "", box_type: boxType, shrink: true, title_ja: "", title_en: "",
   price: "", overseas_price: "", cost: "", quantity: "1", weight: "", images: "",
 });
 
@@ -37,7 +37,8 @@ const toInput = (form: Form) => ({
   ...form,
   cert_number: form.cert_number.normalize("NFKC").replace(/\s/g, ""),
   code: form.code || suggestCode(form),
-  price: number(form.price) ?? 0, overseas_price: number(form.overseas_price), cost: number(form.cost),
+  // 海外の価格は販売価格と同じにする（前に入れた値が残っていても使わない）
+  price: number(form.price) ?? 0, overseas_price: null, cost: number(form.cost),
   quantity: number(form.quantity) ?? 0, weight: number(form.weight),
   images: readImages(form.images),
 });
@@ -72,6 +73,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   const [formMessage, setFormMessage] = useState<{ error: boolean; text: string } | null>(null);
   const [exportMessage, setExportMessage] = useState<{ error: boolean; text: string } | null>(null);
   const [label, setLabel] = useState<PsaLabel | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
   const first = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -108,10 +110,12 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
       const next = result as PsaLabel;
       const names = next.found.card_number ? lookupNames(next.found.game ?? form.game, "psa", next.found.card_number) : null;
       // 前のカードの内容が残らないように、わからなかった項目は空にする
-      set({ card_number: "", features: "", title_en: "", ...next.found, cert_number: cert, grade: next.grade, name: names?.[0] ?? "" });
+      set({ card_number: "", features: "", title_ja: "", title_en: "", ...next.found, cert_number: cert, grade: next.grade, name: names?.[0] ?? "" });
       setLabel(next);
+      setManualOpen(next.notes.length > 0);
     } catch (error) {
       setFormMessage({ error: true, text: message(error) });
+      setManualOpen(true);
       return;
     } finally {
       setBusy(false);
@@ -163,8 +167,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
       setProducts((current) => editing ? current.map((row) => (row.id === product.id ? product : row)) : [product, ...current]);
       if (!editing) setSelected((current) => new Set(current).add(product.id));
       setFormMessage({ error: false, text: `${product.code} を${editing ? "直しました" : "登録しました"}。` });
-      // 続けて登録しやすいように、ゲーム・言語・グレードは残す
-      setForm({ ...emptyForm(form.kind), game: form.game, language: form.language, grade: form.grade, box_type: form.box_type });
+      // 続けて登録しやすいように、ゲーム・言語・種類は残す（PSA のグレードは1枚ごとに PSA から入れる）
+      setForm({ ...emptyForm(form.kind), game: form.game, language: form.language, box_type: form.box_type });
       setEditing(null);
       setLabel(null);
       first.current?.focus();
@@ -260,6 +264,23 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     </label>
   );
 
+  const gameAndLanguage = (
+    <>
+      <label>
+        ゲーム
+        <select name="game" value={form.game} onChange={(event) => set({ game: event.target.value as Form["game"] })}>
+          {GAMES.map((game) => <option key={game}>{game}</option>)}
+        </select>
+      </label>
+      <label>
+        言語
+        <select name="language" value={form.language} onChange={(event) => set({ language: event.target.value as Form["language"] })}>
+          {Object.entries(LANGUAGES).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+        </select>
+      </label>
+    </>
+  );
+
   return (
     <div className="shopify special">
       <section className="panel">
@@ -269,10 +290,16 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
         </div>
         <form className="shopifyBody" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           {isPsa && (
-            <div className="shopifyActions">
-              <button type="button" className="button secondary" disabled={busy || !psaReady || !cert} onClick={() => void lookup()}>鑑定番号をPSAで調べる</button>
-              <span className="subtitle">{psaReady ? `鑑定番号を入れて押すと、グレード・型番・英語の商品名と、鑑定番号などをぼかしたPSAの写真が入ります（1枚で2回使います。無料の鍵は1日${PSA_DAILY_LIMIT}回まで）。` : "PSAの鍵（PSA_API_TOKEN）を設定すると使えます。"}</span>
-            </div>
+            <>
+              <div className="shopifyActions psaLookup">
+                {input("cert_number", "鑑定番号（必須）", {
+                  ref: first, inputMode: "numeric", placeholder: "12345678",
+                  onKeyDown: (event) => { if (event.key === "Enter") { event.preventDefault(); if (psaReady && cert && !busy) void lookup(); } },
+                })}
+                <button type="button" className="button" disabled={busy || !psaReady || !cert} onClick={() => void lookup()}>PSAで調べる</button>
+              </div>
+              <span className="subtitle">{psaReady ? `鑑定番号を入れて押すと、グレード・型番・カード名・特徴と、鑑定番号などをぼかしたPSAの写真が入ります（1枚で2回使います。無料の鍵は1日${PSA_DAILY_LIMIT}回まで）。` : "PSAの鍵（PSA_API_TOKEN）を設定すると使えます。"}</span>
+            </>
           )}
           {label && label.cert === cert && (
             <div className="specialPreview">
@@ -282,15 +309,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             </div>
           )}
           <div className="shopifyFields">
-            {isPsa ? (
-              <>
-                {input("cert_number", "鑑定番号（必須）", { ref: first, inputMode: "numeric", placeholder: "12345678" })}
-                {input("grade", "グレード（必須）", { list: "grades" })}
-                {input("card_number", "型番", { placeholder: "OP09-119", onBlur: (event) => commitCode(event.target.value) })}
-                {input("name", "カード名（必須。型番を入れると自動）")}
-                {input("features", "特徴", { placeholder: "スーパーパラレル" })}
-              </>
-            ) : (
+            {isPsa ? null : (
               <>
                 {boxTypes.length > 1 && (
                   <label>
@@ -305,30 +324,18 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                 {input("name_en", "弾の英語名")}
               </>
             )}
-            <label>
-              ゲーム
-              <select name="game" value={form.game} onChange={(event) => set({ game: event.target.value as Form["game"] })}>
-                {GAMES.map((game) => <option key={game}>{game}</option>)}
-              </select>
-            </label>
-            <label>
-              言語
-              <select name="language" value={form.language} onChange={(event) => set({ language: event.target.value as Form["language"] })}>
-                {Object.entries(LANGUAGES).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-              </select>
-            </label>
-            {input("price", "店頭の価格（円、必須）", { inputMode: "numeric" })}
-            {input("overseas_price", "海外の価格（円。空なら店頭と同じ）", { inputMode: "numeric" })}
+            {!isPsa && gameAndLanguage}
+            {input("price", "販売価格（円、必須）", { inputMode: "numeric" })}
             {input("cost", "原価（円）", { inputMode: "numeric" })}
             {!isPsa && input("quantity", "数", { inputMode: "numeric" })}
-            {input("weight", `重さ（g、梱包込み。空なら${isPsa ? settings.wPsa : settings.wBox}）`, { inputMode: "numeric" })}
+            {!isPsa && input("weight", `重さ（g、梱包込み。空なら${settings.wBox}）`, { inputMode: "numeric" })}
             {!isPsa && (
               <label className="shopifyCheck">
                 <input name="shrink" type="checkbox" checked={form.shrink} onChange={(event) => set({ shrink: event.target.checked })} />
                 シュリンク付き
               </label>
             )}
-            {input("code", `商品コード（空なら自動）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: suggestCode(form), disabled: codeLocked })}
+            {!isPsa && input("code", `商品コード（空なら自動）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: suggestCode(form), disabled: codeLocked })}
             <label className="wide">
               写真（1行に1つ。おちゃのこの画像管理に入れた画像のファイル名か、https:// で始まるURL。空でもよく、あとからShopifyの画面で足せます）
               <textarea name="images" placeholder="psa-12345678.jpg" value={form.images} onChange={(event) => set({ images: event.target.value })} />
@@ -342,9 +349,19 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                 <span className="subtitle">鑑定番号・バーコード・QRコードが隠れているか確かめてください。ずれていたら写真の欄から外して、自分で撮った写真を入れてください。</span>
               </div>
             )}
-            {input("title_ja", "日本語の商品名を直す（空なら自動）", { maxLength: 85 })}
-            {input("title_en", "英語の商品名を直す（空なら自動）", { maxLength: 255 })}
+            {!isPsa && input("title_ja", "日本語の商品名を直す（空なら自動）", { maxLength: 85 })}
+            {!isPsa && input("title_en", "英語の商品名を直す（空なら自動）", { maxLength: 255 })}
           </div>
+          {isPsa && (
+            // PSA から入る項目。PSA で調べられなかったとき（回数切れなど）や、違っていたときだけ開いて直す
+            <details className="psaManual" open={manualOpen} onToggle={(event) => setManualOpen(event.currentTarget.open)}>
+              <summary>商品名を手で直す（PSAで調べられなかったときも、ここに入れれば登録できます）</summary>
+              <div className="shopifyFields">
+                {input("title_ja", "日本語の商品名（空なら自動）", { maxLength: 85, placeholder: preview.ja })}
+                {input("title_en", "英語の商品名（空なら自動）", { maxLength: 255, placeholder: form.title_en ? "" : "2026 ONE PIECE JAPANESE ... PSA 10" })}
+              </div>
+            </details>
+          )}
           <div className="specialPreview">
             <div><b>スマレジ</b>{preview.ja}</div>
             <div><b>Shopify</b>{preview.item ? preview.item.title : `（${preview.error}）`}</div>
@@ -356,7 +373,6 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             <button type="submit" className="button" disabled={busy}>{editing ? "直した内容を保存" : "登録して次へ"}</button>
             {formMessage && <span role="status" className={formMessage.error ? "shopifyError" : undefined}>{formMessage.text}</span>}
           </div>
-          <datalist id="grades">{["10", "9", "8", "7", "6", "5", "4", "3", "2", "1"].map((grade) => <option key={grade} value={grade} />)}</datalist>
           <datalist id="sets">{Object.entries(ONEPIECE_SETS).map(([code, [name]]) => <option key={code} value={code}>{name}</option>)}</datalist>
         </form>
       </section>
@@ -385,7 +401,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
           {products.length ? (
             <div className="shopifyTable">
               <table>
-                <thead><tr><th>選択</th><th>商品コード</th><th>商品名</th><th>店頭</th><th>海外</th><th>数</th><th>書き出し</th><th>確認</th><th /></tr></thead>
+                <thead><tr><th>選択</th><th>商品コード</th><th>商品名</th><th>販売価格</th><th>数</th><th>書き出し</th><th>確認</th><th /></tr></thead>
                 <tbody>
                   {visible.map((product) => {
                     const item = items.get(product.id)!;
@@ -407,7 +423,6 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                         <td>{product.code}</td>
                         <td>{japaneseTitle(product)}<small>{item.title}</small></td>
                         <td className="number">{yen(product.price)}</td>
-                        <td className="number">{settings.currency === "JPY" ? yen(Number(item.price)) : `${item.price} ${settings.currency}`}</td>
                         <td className="number">{product.quantity}</td>
                         <td className="state">スマレジ: {state(product.smaregi_exported_at)}<br />Shopify: {state(product.shopify_exported_at)}</td>
                         <td className="warning">{item.warnings.join("、")}</td>
