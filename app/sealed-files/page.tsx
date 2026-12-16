@@ -1,7 +1,6 @@
-import { SpecialPage } from "../special-products/special-page";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
+// 「未開封品」の1つの画面にまとめる前のURL
 export default function Page() {
-  return <SpecialPage kind="box" section="file" />;
+  redirect("/sealed");
 }

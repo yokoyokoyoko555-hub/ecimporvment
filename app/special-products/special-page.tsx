@@ -5,8 +5,8 @@ import { SpecialProducts } from "./special-products";
 import "../shopify/shopify.css";
 import "./special-products.css";
 
-/** 「PSA」と未開封（BOX・ファイル・その他）の画面。どれも同じ表（special_products）を使う */
-export async function SpecialPage({ kind, section = "box" }: { kind: "psa" | "box"; section?: SealedSection }) {
+/** 「PSA」と「未開封品」（BOX・カートン・ファイル・その他）の画面。どれも同じ表（special_products）を使う */
+export async function SpecialPage({ kind, section = "sealed" }: { kind: "psa" | "box"; section?: SealedSection }) {
   const types: readonly string[] = SEALED_SECTIONS[section].types;
   const words: Record<string, string> = {};
   if (pool)

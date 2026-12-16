@@ -401,7 +401,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
           {products.length ? (
             <div className="shopifyTable">
               <table>
-                <thead><tr><th>選択</th><th>商品コード</th><th>商品名</th><th>販売価格</th><th>数</th><th>書き出し</th><th>確認</th><th /></tr></thead>
+                <thead><tr><th>選択</th>{isPsa ? null : <th>種類</th>}<th>商品コード</th><th>商品名</th><th>販売価格</th><th>数</th><th>書き出し</th><th>確認</th><th /></tr></thead>
                 <tbody>
                   {visible.map((product) => {
                     const item = items.get(product.id)!;
@@ -420,6 +420,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                             })}
                           />
                         </td>
+                        {isPsa ? null : <td>{BOX_TYPES[product.box_type as BoxType] ?? ""}</td>}
                         <td>{product.code}</td>
                         <td>{japaneseTitle(product)}<small>{item.title}</small></td>
                         <td className="number">{yen(product.price)}</td>

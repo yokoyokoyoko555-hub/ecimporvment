@@ -9,11 +9,9 @@ import { DEFAULT_TRANSLATIONS } from "./shopify-translations";
 export const LANGUAGES = { ja: "日本語版", en: "英語版", zh: "中国版", ko: "韓国版" } as const;
 export const BOX_TYPES = { box: "BOX", case: "カートン", file: "ファイル", other: "その他" } as const;
 export type BoxType = keyof typeof BOX_TYPES;
-// 未開封の画面（メニュー）ごとに扱う種類。BOX の画面は BOX・カートン、ファイルとその他は別の画面
+// 未開封の画面。BOX・カートン・ファイル・その他を1つの「未開封品」の画面で扱い、種類は登録のときに選ぶ
 export const SEALED_SECTIONS = {
-  box: { path: "/sealed-boxes", title: "未開封BOX", types: ["box", "case"] },
-  file: { path: "/sealed-files", title: "未開封ファイル", types: ["file"] },
-  other: { path: "/sealed-other", title: "その他未開封品", types: ["other"] },
+  sealed: { path: "/sealed", title: "未開封品", types: ["box", "case", "file", "other"] },
 } as const satisfies Record<string, { path: string; title: string; types: readonly BoxType[] }>;
 export type SealedSection = keyof typeof SEALED_SECTIONS;
 // スマレジの部門ID（2026-12-15 決定）。PSA 19、未開封BOX 16（カートンも）、未開封ファイル 17、その他未開封品 20
