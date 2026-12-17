@@ -3,20 +3,25 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function DeleteFailedImportButton({
+export function DeleteImportButton({
   batchId,
   setName,
+  status,
   redirectTo,
 }: {
   batchId: string;
   setName: string;
+  status: string;
   redirectTo?: string;
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
   async function remove() {
-    if (loading || !window.confirm(`失敗した取込「${setName}」を削除しますか？`)) return;
+    const text = status === "failed"
+      ? `失敗した取込「${setName}」を削除しますか？`
+      : `取込「${setName}」を、カードと商品ごと削除しますか？\n元に戻せません。おちゃのこ・スマレジにもう入れた商品は消えません（CardFlow の中だけ消えます）。`;
+    if (loading || !window.confirm(text)) return;
     setLoading(true);
     try {
       const response = await fetch(`/api/imports/${batchId}`, { method: "DELETE" });

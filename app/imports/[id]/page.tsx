@@ -7,7 +7,7 @@ import "./damage.css";
 import { ochanokoCategoryName, ochanokoSubcategoryName } from "@/lib/catalog-category";
 import { productImagePreviewUrl } from "@/lib/image-preview";
 import { RefreshImportButton } from "./refresh-import-button";
-import { DeleteFailedImportButton } from "../delete-failed-import-button";
+import { DeleteImportButton } from "../delete-import-button";
 
 export const dynamic = "force-dynamic";
 
@@ -107,8 +107,8 @@ export default async function Page({
           {["onepiece", "haikyu"].includes(batch.source_type) && (
             <RefreshImportButton batchId={id} />
           )}
-          {batch.status === "failed" && (
-            <DeleteFailedImportButton batchId={id} setName={batch.set_name} redirectTo="/imports" />
+          {batch.status !== "fetching" && (
+            <DeleteImportButton batchId={id} setName={batch.set_name} status={batch.status} redirectTo="/imports" />
           )}
           <Link className="button secondary" href="/imports">
             取込一覧へ
