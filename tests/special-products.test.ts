@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { parseCsvRows } from "../lib/legacy-csv";
 import { buildCustomsCsv, buildShopifyCsv, DEFAULT_SHOPIFY_SETTINGS } from "../lib/shopify-csv";
 import {
-  japaneseTitle, lookupNames, normalizeSetCode, readImages, specialProductSchema, suggestCode, toShopifyItem, toSmaregiRow,
+  japaneseTitle, lookupNames, normalizeSetCode, ochanokoImageNames, ochanokoSubcategory, readImages, specialProductSchema, suggestCode,
+  toOchanokoValues, toShopifyItem, toSmaregiRow,
 } from "../lib/special-products";
 
 const base = { game: "ワンピースカード", language: "ja", price: 50000, overseas_price: null, cost: null, quantity: 1, weight: null, images: [] };
@@ -14,7 +15,7 @@ const psa = (change = {}) => specialProductSchema.parse({
 const box = (change = {}) => specialProductSchema.parse({
   ...base, kind: "box", code: "BOX-OP18", name: "神の支配", name_en: "The Dominance of God", set_code: "OP-18", box_type: "box", quantity: 12, ...change,
 });
-const saved = (value: ReturnType<typeof psa>) => ({ ...value, id: "1", smaregi_exported_at: null, shopify_exported_at: null, updated_at: "" });
+const saved = (value: ReturnType<typeof psa>) => ({ ...value, id: "1", smaregi_exported_at: null, shopify_exported_at: null, ochanoko_exported_at: null, updated_at: "" });
 const item = (value: ReturnType<typeof psa>, settings = {}) => toShopifyItem(saved(value), { ...DEFAULT_SHOPIFY_SETTINGS, ...settings }, {});
 
 test("スマレジとShopifyに同じ商品コードで出す", () => {
@@ -92,4 +93,28 @@ test("入力のまちがいを止める", () => {
   assert.deepEqual(lookupNames("ワンピースカード", "psa", "OP09-119"), ["モンキー・D・ルフィ", "Monkey.D.Luffy"]);
   assert.equal(lookupNames("デジモンカードゲーム", "psa", "ST1-01"), null);
   assert.deepEqual(["op1", "OP-18", "ｓｔ０１", "プレコレ"].map(normalizeSetCode), ["OP-01", "OP-18", "ST-01", "プレコレ"]);
+});
+
+test("おちゃのこ用（任意）: カテゴリ・サブカテゴリ・写真の名前。PSA の写真の名前に鑑定番号を出さない", () => {
+  const own = "https://ecimporvment-production.up.railway.app/api/psa-images/eeb5e16a43613e54051fa22da6dcf49f.jpg";
+  const values = toOchanokoValues({ ...saved(psa({ images: [own, own.replace("eeb5", "aaaa")] })), id: "42" });
+  assert.equal(values["型番/品番"], "PSA-12345678");
+  assert.equal(values["カテゴリ"], "PSA鑑定品");
+  assert.equal(values["サブカテゴリ"], "新たなる皇帝 OP-09");
+  assert.equal(values["商品名"], "【PSA10】モンキー・D・ルフィ【スーパーパラレル】【OP09-119】");
+  assert.deepEqual([values["メイン写真"], values["サブ写真1"]], ["psa-42.jpg", "psa-42-2.jpg"]);
+  assert.equal(values["在庫数"], 1);
+  assert.equal(values["公開状態"], "表示");
+
+  const sealed = toOchanokoValues(saved(box({ images: ["https://torecabinks.ocnk.net/data/torecabinks/product/op18%20box.jpg", "https://example.com/a.png"] })));
+  assert.equal(sealed["カテゴリ"], "未開封BOX");
+  assert.equal(sealed["サブカテゴリ"], "神の支配 OP-18");
+  // もとからおちゃのこにある写真はそのファイル名。ほかは商品コードの名前で ZIP に入れる
+  assert.deepEqual(ochanokoImageNames(saved(box({ images: ["https://torecabinks.ocnk.net/data/torecabinks/product/op18%20box.jpg", "https://example.com/a.png"] }))),
+    [{ url: "https://torecabinks.ocnk.net/data/torecabinks/product/op18%20box.jpg", name: "op18 box.jpg", upload: false },
+      { url: "https://example.com/a.png", name: "box-op18-2.jpg", upload: true }]);
+  assert.equal(toOchanokoValues(saved(box({ box_type: "file", code: "FILE-X" })))["カテゴリ"], "ファイル");
+  // 弾がわからなければゲームの名前
+  assert.equal(ochanokoSubcategory({ kind: "box", game: "ポケモンカード", set_code: "", card_number: "" }), "ポケモンカード");
+  assert.equal(ochanokoSubcategory({ kind: "psa", game: "ワンピースカード", set_code: "", card_number: "EB04-001" }).endsWith("EB-04"), true);
 });

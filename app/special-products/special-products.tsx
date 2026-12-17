@@ -238,7 +238,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     const parsed = specialProductSchema.safeParse(toInput(form));
     if (!parsed.success) return { ja: japaneseTitle(form), item: null, error: parsed.error.issues[0]?.message };
     const item = toShopifyItem(
-      { ...parsed.data, id: "", smaregi_exported_at: null, shopify_exported_at: null, updated_at: "" }, settings, words,
+      { ...parsed.data, id: "", smaregi_exported_at: null, shopify_exported_at: null, ochanoko_exported_at: null, updated_at: "" }, settings, words,
     );
     return { ja: japaneseTitle(parsed.data), item, error: "" };
   }, [form, settings, words]);
@@ -302,10 +302,10 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
 
   const chosen = products.filter((product) => selected.has(product.id)).reverse();
 
-  async function exportCsv(target: "smaregi" | "shopify") {
+  async function exportCsv(target: "smaregi" | "shopify" | "ochanoko") {
     if (busy || !chosen.length) return;
     const column = `${target}_exported_at` as const;
-    const name = target === "smaregi" ? "スマレジ" : "Shopify";
+    const name = { smaregi: "スマレジ", shopify: "Shopify", ochanoko: "おちゃのこ" }[target];
     const shopify = chosen.map((product) => items.get(product.id)!);
     const again = chosen.filter((product) => product[column]).length;
     const notes = [again ? `前に${name}用に書き出した商品: ${again}件（もう一度取り込むと、二重になったり在庫数が上書きされたりすることがあります）` : ""];
@@ -319,20 +319,33 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
         noStock ? `数が0の商品: ${noStock}件` : "",
       );
     }
+    if (target === "ochanoko") {
+      const noPhoto = chosen.filter((product) => !product.images.length).length;
+      notes.push(noPhoto ? `写真がない商品: ${noPhoto}件（おちゃのこの商品の画面で写真を足してください）` : "");
+    }
     const shown = notes.filter(Boolean);
     if (shown.length && !confirm(`${shown.join("\n")}\n\nこのまま書き出しますか？`)) return;
     setBusy(true);
     setExportMessage(null);
     try {
       const ids = chosen.map((product) => product.id);
+      let note = "";
       if (target === "smaregi") {
         const response = await request("/api/special-products/smaregi", "POST", { ids });
         saveFile(`smaregi-${kind}-${today()}.csv`, await response.arrayBuffer());
+      } else if (target === "ochanoko") {
+        // 写真の ZIP（画像管理に先に入れる）と商品CSV。写真の名前は同じ決まりで付くので、別々に取っても合う
+        const images = await request("/api/special-products/ochanoko", "POST", { ids, part: "images" });
+        if (images.status !== 204) saveFile(`ochanoko-images-${kind}-${today()}.zip`, await images.arrayBuffer());
+        const failed = Number(images.headers.get("X-Failed-Images") || 0);
+        const csv = await request("/api/special-products/ochanoko", "POST", { ids, part: "csv" });
+        saveFile(`ochanoko-${kind}-${today()}.csv`, await csv.arrayBuffer());
+        note = images.status === 204 ? "" : `写真の ZIP を先におちゃのこの画像管理に入れてから、CSV を取り込んでください。${failed ? `取れなかった写真が${failed}枚あります（ZIP の中の「取れなかった写真.txt」）。` : ""}`;
       } else saveFile(`shopify-${kind}-${today()}.csv`, buildShopifyCsv(shopify, settings));
       await sendJson("/api/special-products/exported", { ids, target });
       const now = new Date().toISOString();
       setProducts((current) => current.map((product) => (selected.has(product.id) ? { ...product, [column]: now } : product)));
-      setExportMessage({ error: false, text: `${name}用に${ids.length}件を書き出しました。` });
+      setExportMessage({ error: false, text: `${name}用に${ids.length}件を書き出しました。${note}` });
     } catch (error) {
       setExportMessage({ error: true, text: message(error) });
     } finally {
@@ -355,7 +368,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     `${product.code} ${japaneseTitle(product)} ${items.get(product.id)?.title}`.normalize("NFKC").toLowerCase().includes(query));
   const pick = (test: (product: SpecialProduct) => boolean) => setSelected(new Set(visible.filter(test).map((product) => product.id)));
 
-  const codeLocked = Boolean(editing?.smaregi_exported_at || editing?.shopify_exported_at);
+  const codeLocked = Boolean(editing?.smaregi_exported_at || editing?.shopify_exported_at || editing?.ochanoko_exported_at);
   const input = (key: keyof Form, label: string, rest: React.ComponentProps<"input"> = {}) => (
     <label>
       {label}
@@ -548,6 +561,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void exportCsv("smaregi")}>スマレジ用CSV</button>
             <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void exportCsv("shopify")}>Shopify用CSV</button>
             <button type="button" className="button secondary" disabled={busy || !chosen.length} onClick={exportCustoms}>Shopifyの税関用CSV</button>
+            <button type="button" className="button secondary" disabled={busy || !chosen.length} onClick={() => void exportCsv("ochanoko")}>おちゃのこ用CSV（任意）</button>
           </div>
           {exportMessage && <p role="status" className={exportMessage.error ? "shopifyError" : undefined}>{exportMessage.text}</p>}
           {products.length ? (
@@ -577,7 +591,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                         <td>{japaneseTitle(product)}<small>{item.title}</small></td>
                         <td className="number">{yen(product.price)}</td>
                         <td className="number">{product.quantity}</td>
-                        <td className="state">スマレジ: {state(product.smaregi_exported_at)}<br />Shopify: {state(product.shopify_exported_at)}</td>
+                        <td className="state">スマレジ: {state(product.smaregi_exported_at)}<br />Shopify: {state(product.shopify_exported_at)}{product.ochanoko_exported_at ? <><br />おちゃのこ: {state(product.ochanoko_exported_at)}</> : null}</td>
                         <td className="warning">{item.warnings.join("、")}</td>
                         <td>
                           <div className="rowButtons">

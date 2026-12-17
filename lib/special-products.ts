@@ -4,7 +4,7 @@ import { ONEPIECE_SETS } from "./onepiece-sets";
 import { convertToShopify, imageUrl, normalizeWord, type ShopifyItem, type ShopifySettings } from "./shopify-csv";
 import { DEFAULT_TRANSLATIONS } from "./shopify-translations";
 
-// PSA 鑑定品と未開封 BOX。おちゃのこには出さず、スマレジと Shopify に同じ商品コードで登録する
+// PSA 鑑定品と未開封 BOX。スマレジと Shopify に同じ商品コードで登録する。おちゃのこにも出すときは任意で CSV を書き出す
 
 export const LANGUAGES = { ja: "日本語版", en: "英語版", zh: "中国版", ko: "韓国版" } as const;
 export const BOX_TYPES = { box: "BOX", case: "カートン", file: "ファイル", other: "その他" } as const;
@@ -72,6 +72,7 @@ export type SpecialInput = z.infer<typeof specialProductSchema>;
 export type SpecialProduct = SpecialInput & {
   id: string;
   smaregi_exported_at: string | null;
+  ochanoko_exported_at: string | null;
   shopify_exported_at: string | null;
   updated_at: string;
 };
@@ -193,3 +194,51 @@ export const smaregiDepartment = (value: Pick<SpecialInput, "kind" | "box_type">
 /** スマレジの商品CSV（7列）の行 */
 export const toSmaregiRow = (value: SpecialInput) =>
   ["", smaregiDepartment(value), value.code, toSjisText(japaneseTitle(value)), value.cost === null ? "" : String(value.cost), String(value.price), "0"];
+
+// おちゃのこのカテゴリ（2026-12-18 決定: 新しく作る）。サブカテゴリは弾（国内のカードと同じ「名前 OP-09」の形）
+export const OCHANOKO_CATEGORIES = { psa: "PSA鑑定品", box: "未開封BOX", case: "未開封カートン", file: "ファイル", other: "その他未開封品" } as const;
+
+export const ochanokoCategory = (value: Pick<SpecialInput, "kind" | "box_type">) =>
+  value.kind === "psa" ? OCHANOKO_CATEGORIES.psa : value.box_type ? OCHANOKO_CATEGORIES[value.box_type] : "";
+
+/** おちゃのこのサブカテゴリ。ワンピースは「新たなる皇帝 OP-09」、わからない弾は弾のコード、弾がなければゲームの名前 */
+export function ochanokoSubcategory(value: Pick<SpecialInput, "kind" | "game" | "set_code" | "card_number">) {
+  const code = value.kind === "psa" ? normalizeSetCode(value.card_number.replace(/^([A-Z]+\d{1,2})-.*$/i, "$1")) : normalizeSetCode(value.set_code);
+  if (!/^[A-Z]+-\d{2}$/.test(code)) return value.game;
+  const name = value.game === "ワンピースカード" ? ONEPIECE_SETS[code]?.[0] : undefined;
+  return name ? `${normalizeWord(name)} ${code}` : code;
+}
+
+const OCHANOKO_IMAGE_BASE = imageUrl("");
+
+/**
+ * おちゃのこの画像管理に入れるファイル名。もとからおちゃのこにある写真はそのファイル名、ほかは書き出す名前。
+ * PSA は鑑定番号を写真の名前に出さないように、登録の番号で名前を付ける
+ */
+export function ochanokoImageNames(value: Pick<SpecialProduct, "id" | "kind" | "code" | "images">) {
+  const base = value.kind === "psa" ? `psa-${value.id}` : value.code.toLowerCase();
+  return value.images.map((url, index) => {
+    if (url.startsWith(OCHANOKO_IMAGE_BASE)) return { url, name: decodeURIComponent(url.slice(OCHANOKO_IMAGE_BASE.length)), upload: false };
+    return { url, name: `${base}${index ? `-${index + 1}` : ""}.jpg`, upload: true };
+  });
+}
+
+/** おちゃのこの商品CSVの値（列の名前 → 値）。新しい商品として入れる（商品番号は空） */
+export function toOchanokoValues(value: SpecialProduct): Record<string, string | number> {
+  const title = japaneseTitle(value);
+  const names = ochanokoImageNames(value).map((image) => image.name);
+  return {
+    "商品名": title,
+    "型番/品番": value.code,
+    "カテゴリ": ochanokoCategory(value),
+    "サブカテゴリ": ochanokoSubcategory(value),
+    "販売価格": value.price,
+    "ポイント発行除外": 1,
+    "在庫数": value.quantity,
+    ...(names[0] ? { "メイン写真": names[0] } : {}),
+    ...Object.fromEntries(names.slice(1, 50).map((name, index) => [`サブ写真${index + 1}`, name])),
+    "SEO：タイトル": title,
+    "SEO：ディスクリプション": `${title}の商品詳細です。`,
+    "公開状態": "表示",
+  };
+}

@@ -12,7 +12,7 @@ export const valuesOf = (value: SpecialInput) => COLUMNS.map((column) => value[c
 
 export async function listSpecialProducts(ids?: string[]) {
   const result = await query<SpecialProduct>(
-    `SELECT id::text,${COLUMNS.join(",")},smaregi_exported_at,shopify_exported_at,updated_at
+    `SELECT id::text,${COLUMNS.join(",")},smaregi_exported_at,shopify_exported_at,ochanoko_exported_at,updated_at
      FROM special_products ${ids ? "WHERE id=ANY($1::bigint[])" : ""} ORDER BY id DESC`,
     ids ? [ids] : [],
   );

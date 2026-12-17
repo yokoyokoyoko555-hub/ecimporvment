@@ -15,8 +15,8 @@ export async function PUT(request: Request, context: Context) {
     const [current] = await listSpecialProducts([id]);
     if (!current) return fail("商品が見つかりません", 404);
     if (current.code !== parsed.data.code) {
-      if (current.smaregi_exported_at || current.shopify_exported_at)
-        return fail("書き出したあとの商品コードは変えられません（スマレジ・Shopify・在庫管理のつながりが切れるため）", 409);
+      if (current.smaregi_exported_at || current.shopify_exported_at || current.ochanoko_exported_at)
+        return fail("書き出したあとの商品コードは変えられません（スマレジ・Shopify・おちゃのこ・在庫管理のつながりが切れるため）", 409);
       if (await codeInUse(parsed.data.code)) return fail("この商品コードは、ほかの商品で使っています", 409);
     }
     await query(
