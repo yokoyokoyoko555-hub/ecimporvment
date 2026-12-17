@@ -102,7 +102,12 @@ export function parseTierOneOnePieceCards(
     const table = detail.find("table").first();
     if (!cardName || !rawImage || !table.length) return;
 
-    const cardNumber = match[1].toUpperCase();
+    // ティアワンは番号の書き間違いがある（ST-37 の 006・007 のパラレルで、番号だけが入れ替わっていた。名前と画像は合っている）。
+    // 画像のファイル名（st37-007p.webp）の番号が同じ弾で違っていたら、画像のほうを正しいとする
+    const listed = match[1].toUpperCase();
+    const fromImage = /\/([a-z]+\d*)-(\d{3})p?\d*\.[a-z]+$/i.exec(rawImage.split("?")[0]);
+    const cardNumber = fromImage && `${fromImage[1]}-`.toUpperCase() === listed.replace(/\d+$/, "")
+      ? `${fromImage[1].toUpperCase()}-${fromImage[2]}` : listed;
     const rarity = clean(match[2]);
     const cardType = clean(match[3]);
     const color = tableValue($, table, "色");

@@ -123,3 +123,26 @@ test("ティアワンメディアの「(パラレル)」を、通常版と別の
     ["ST37-005", "P1", "パラレル", true],
   ]);
 });
+
+test("ティアワンメディアで番号を書き間違えていたら、画像のファイル名の番号を使う（ST-37 の 006・007 のパラレル）", () => {
+  const block = (number: string, rarity: string, name: string, image: string) => `
+    <p class="wp-block-paragraph"><span>${number}<span>|</span>${rarity}<span>|</span>CHARACTER</span></p>
+    <p class="wp-block-paragraph"><strong>${name}</strong></p>
+    <div class="wp-block-columns">
+      <figure class="wp-block-image"><img data-src="https://e.com/uploads/${image}?x=1"></figure>
+      <table><tbody><tr><td><strong>色</strong></td><td>赤</td></tr></tbody></table>
+    </div>`;
+  const cards = parseTierOneOnePieceCards(
+    block("ST37-006", "SR", "エース", "st37-006.webp") + block("ST37-007", "SR", "ルフィ", "st37-007.webp") +
+      block("ST37-006", "SR (パラレル)", "ルフィ", "st37-007p.webp") + block("ST37-007", "SR (パラレル)", "エース", "st37-006p.webp") +
+      block("ST37-008", "C", "別の弾の画像", "op01-001.webp"),
+    "https://tier-one-onepiece.jp/blog/st37-card-list/",
+  );
+  assert.deepEqual(cards.map((item) => [item.cardNumber, item.variationCode, item.cardName]), [
+    ["ST37-006", "N", "エース"],
+    ["ST37-007", "N", "ルフィ"],
+    ["ST37-007", "P1", "ルフィ"],
+    ["ST37-006", "P1", "エース"],
+    ["ST37-008", "N", "別の弾の画像"],
+  ]);
+});
