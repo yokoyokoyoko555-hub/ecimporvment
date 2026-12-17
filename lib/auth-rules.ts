@@ -27,7 +27,8 @@ export function safeNextPath(value: string | null | undefined) {
 }
 
 // /api/shopify/convert は admin-torecabinks が呼ぶ。ログインの代わりに合言葉（CARDFLOW_API_TOKEN）を窓口の中で確かめる
-const PUBLIC_PATHS = new Set(["/login", "/api/health", "/api/auth/login", "/api/auth/setup", "/api/shopify/convert"]);
+// /api/shopify/webhooks は Shopify が呼ぶ。ログインの代わりに署名（SHOPIFY_CLIENT_SECRET）を窓口の中で確かめる
+const PUBLIC_PATHS = new Set(["/login", "/api/health", "/api/auth/login", "/api/auth/setup", "/api/shopify/convert", "/api/shopify/webhooks"]);
 /** ログインしていなくても開けるのは、ここに書いたものだけ */
 // ぼかしたあとの PSA の写真は、Shopify が取りにくるのでログインなしで開ける（推測できない URL）
 // 未開封品などの写真（product_images）も同じ
