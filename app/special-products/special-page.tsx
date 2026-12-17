@@ -19,7 +19,7 @@ export async function SpecialPage({ kind, section = "sealed" }: { kind: "psa" | 
         <div>
           <div className="eyebrow">{isPsa ? "PSA" : "Sealed"}</div>
           <h1>{isPsa ? "PSA鑑定品" : SEALED_SECTIONS[section].title}</h1>
-          <p className="subtitle">商品を登録して、スマレジ用とShopify用のCSVを同じ商品コードで作ります。おちゃのこにも出すときは「おちゃのこ用CSV（任意）」で写真のZIPとCSVを作ります。</p>
+          <p className="subtitle">商品を登録して、スマレジ用とShopify用のCSVを同じ商品コードで作ります。おちゃのこにも出すときは「おちゃのこ用CSV」で写真のZIPとCSVを作ります。</p>
         </div>
       </header>
       <SpecialProducts key={`${kind}-${section}`} kind={kind} boxTypes={SEALED_SECTIONS[section].types} initial={products} words={words} psaReady={Boolean(process.env.PSA_API_TOKEN?.trim())} />

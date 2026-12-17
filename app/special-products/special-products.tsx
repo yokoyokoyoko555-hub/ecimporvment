@@ -561,7 +561,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void exportCsv("smaregi")}>スマレジ用CSV</button>
             <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void exportCsv("shopify")}>Shopify用CSV</button>
             <button type="button" className="button secondary" disabled={busy || !chosen.length} onClick={exportCustoms}>Shopifyの税関用CSV</button>
-            <button type="button" className="button secondary" disabled={busy || !chosen.length} onClick={() => void exportCsv("ochanoko")}>おちゃのこ用CSV（任意）</button>
+            <button type="button" className="button secondary" disabled={busy || !chosen.length} onClick={() => void exportCsv("ochanoko")}>おちゃのこ用CSV</button>
           </div>
           {exportMessage && <p role="status" className={exportMessage.error ? "shopifyError" : undefined}>{exportMessage.text}</p>}
           {products.length ? (
