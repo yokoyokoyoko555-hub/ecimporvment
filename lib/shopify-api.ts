@@ -1,0 +1,122 @@
+import { customsFor, TYPES, type ShopifyItem, type ShopifySettings } from "./shopify-csv";
+
+// 海外の店（Shopify）の Admin API（GraphQL）。admin-torecabinks と同じ連携アプリ（Binks Stock Sync）の鍵を使い、
+// 24時間で切れるトークンを client_credentials で取り直す。鍵は環境変数（.env.example）
+export const SHOPIFY_API_VERSION = "2026-10";
+
+export class ShopifyApiError extends Error {}
+
+const env = (name: string) => process.env[name]?.trim() || "";
+export const shopifyReady = () => ["SHOPIFY_SHOP", "SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET", "SHOPIFY_LOCATION_ID"].every((name) => env(name));
+
+let cached: { token: string; expiresAt: number } | null = null;
+
+async function accessToken(request: typeof fetch) {
+  if (cached && cached.expiresAt > Date.now()) return cached.token;
+  const response = await request(`https://${env("SHOPIFY_SHOP")}.myshopify.com/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: env("SHOPIFY_CLIENT_ID"), client_secret: env("SHOPIFY_CLIENT_SECRET") }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new ShopifyApiError(`Shopifyのトークンを取れません（${response.status}）。SHOPIFY_CLIENT_ID・SHOPIFY_CLIENT_SECRET を確認してください`);
+  const data = (await response.json()) as { access_token: string; expires_in: number };
+  cached = { token: data.access_token, expiresAt: Date.now() + (Number(data.expires_in) - 300) * 1000 };
+  return cached.token;
+}
+
+/** GraphQL を呼んで data を返す。呼び出しが多すぎるときは少し待ってやり直す */
+export async function shopifyGraphql<T>(query: string, variables: Record<string, unknown> = {}, request: typeof fetch = fetch): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    const response = await request(`https://${env("SHOPIFY_SHOP")}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": await accessToken(request) },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (response.status === 401 && attempt === 1) { cached = null; continue; }
+    if (!response.ok) throw new ShopifyApiError(`Shopifyがエラーを返しました（${response.status}）`);
+    const body = (await response.json()) as { data?: T; errors?: { message: string; extensions?: { code?: string } }[] };
+    const errors = body.errors ?? [];
+    if (errors.some((error) => error.extensions?.code === "THROTTLED") && attempt < 4) {
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+      continue;
+    }
+    if (errors.length) {
+      const denied = errors.some((error) => error.extensions?.code === "ACCESS_DENIED");
+      throw new ShopifyApiError(denied ? `Shopifyの連携アプリに権限がありません: ${errors[0].message}` : errors.map((error) => error.message).join(" / ").slice(0, 300));
+    }
+    return body.data as T;
+  }
+}
+
+/** Shopify の商品（productSet）の形。CSV の「Shopify用CSV」と「税関用CSV」を1つにしたもの */
+export function toProductSetInput(item: ShopifyItem, settings: ShopifySettings, locationId: string) {
+  const { hsCode, origin } = customsFor(item, settings);
+  const alt = item.title.slice(0, 125);
+  return {
+    handle: item.handle,
+    title: item.title,
+    descriptionHtml: item.description,
+    vendor: settings.vendor,
+    productType: TYPES[item.kind],
+    tags: item.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+    status: settings.status === "active" ? "ACTIVE" : "DRAFT",
+    files: item.images.map((url) => ({ originalSource: url, contentType: "IMAGE", alt })),
+    productOptions: [{ name: "Title", values: [{ name: "Default Title" }] }],
+    variants: [{
+      optionValues: [{ optionName: "Title", name: "Default Title" }],
+      sku: item.code,
+      price: item.price,
+      inventoryPolicy: "DENY",
+      inventoryItem: {
+        tracked: true,
+        requiresShipping: true,
+        measurement: { weight: { value: Math.max(1, Math.round(item.weight)), unit: "GRAMS" } },
+        ...(hsCode ? { harmonizedSystemCode: hsCode } : {}),
+        ...(origin ? { countryCodeOfOrigin: origin } : {}),
+      },
+      inventoryQuantities: [{ locationId: `gid://shopify/Location/${locationId.replace(/\D/g, "")}`, name: "available", quantity: item.qty }],
+    }],
+  };
+}
+
+type UserErrors = { userErrors: { field?: string[]; message: string }[] };
+
+/**
+ * 商品を1つ Shopify に作り、オンラインストアに出す。同じ SKU の商品がもうあれば作らない（二重にしない）。
+ * 結果: created（作った）/ exists（もうあった）。オンラインストアに出せなかったときは published: false と理由
+ */
+export async function registerShopifyProduct(item: ShopifyItem, settings: ShopifySettings, request: typeof fetch = fetch) {
+  const found = await shopifyGraphql<{ productVariants: { nodes: { product: { id: string; handle: string } }[] } }>(
+    "query($q:String!){productVariants(first:1,query:$q){nodes{product{id handle}}}}",
+    { q: `sku:"${item.code.replace(/"/g, "")}"` }, request,
+  );
+  const existing = found.productVariants.nodes[0]?.product;
+  if (existing) return { result: "exists" as const, id: existing.id, handle: existing.handle, published: true, note: "" };
+
+  const created = await shopifyGraphql<{ productSet: UserErrors & { product: { id: string; handle: string } | null } }>(
+    "mutation($input:ProductSetInput!){productSet(input:$input,synchronous:true){product{id handle} userErrors{field message}}}",
+    { input: toProductSetInput(item, settings, env("SHOPIFY_LOCATION_ID")) }, request,
+  );
+  const errors = created.productSet.userErrors;
+  if (errors.length || !created.productSet.product) throw new ShopifyApiError(errors.map((error) => error.message).join(" / ") || "商品を作れませんでした");
+  const product = created.productSet.product;
+
+  // CSV の「Published on online store」と同じく、オンラインストアに出す（連携アプリに write_publications が要る）
+  try {
+    const publications = await shopifyGraphql<{ publications: { nodes: { id: string; name: string }[] } }>(
+      "{publications(first:20){nodes{id name}}}", {}, request,
+    );
+    const online = publications.publications.nodes.find((node) => /online store|オンラインストア/i.test(node.name));
+    if (!online) return { result: "created" as const, ...product, published: false, note: "オンラインストアの販売チャネルが見つかりません" };
+    const published = await shopifyGraphql<{ publishablePublish: UserErrors }>(
+      "mutation($id:ID!,$input:[PublicationInput!]!){publishablePublish(id:$id,input:$input){userErrors{field message}}}",
+      { id: product.id, input: [{ publicationId: online.id }] }, request,
+    );
+    const publishErrors = published.publishablePublish.userErrors;
+    return { result: "created" as const, ...product, published: !publishErrors.length, note: publishErrors.map((error) => error.message).join(" / ") };
+  } catch (error) {
+    return { result: "created" as const, ...product, published: false, note: error instanceof Error ? error.message : String(error) };
+  }
+}

@@ -1,6 +1,7 @@
 import { pool, query } from "@/lib/db";
 import { SEALED_SECTIONS, type SealedSection } from "@/lib/special-products";
 import { listSpecialProducts } from "@/lib/special-products-db";
+import { shopifyReady } from "@/lib/shopify-api";
 import { SpecialProducts } from "./special-products";
 import "../shopify/shopify.css";
 import "./special-products.css";
@@ -19,10 +20,10 @@ export async function SpecialPage({ kind, section = "sealed" }: { kind: "psa" | 
         <div>
           <div className="eyebrow">{isPsa ? "PSA" : "Sealed"}</div>
           <h1>{isPsa ? "PSA鑑定品" : SEALED_SECTIONS[section].title}</h1>
-          <p className="subtitle">商品を登録して、スマレジ用とShopify用のCSVを同じ商品コードで作ります。おちゃのこにも出すときは「おちゃのこ用CSV」で写真のZIPとCSVを作ります。</p>
+          <p className="subtitle">商品を登録して、スマレジ用のCSVとShopifyへの登録（鍵がないときはCSV）を同じ商品コードで行います。おちゃのこにも出すときは「おちゃのこ用CSV」で写真のZIPとCSVを作ります。</p>
         </div>
       </header>
-      <SpecialProducts key={`${kind}-${section}`} kind={kind} boxTypes={SEALED_SECTIONS[section].types} initial={products} words={words} psaReady={Boolean(process.env.PSA_API_TOKEN?.trim())} />
+      <SpecialProducts key={`${kind}-${section}`} kind={kind} boxTypes={SEALED_SECTIONS[section].types} initial={products} words={words} psaReady={Boolean(process.env.PSA_API_TOKEN?.trim())} shopifyReady={shopifyReady()} />
     </>
   );
 }

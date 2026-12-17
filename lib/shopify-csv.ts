@@ -26,7 +26,7 @@ export const CUSTOMS_HEADERS = [
 export const KINDS = { single: "シングル", box: "BOX", psa: "PSA", other: "その他" } as const;
 export type Kind = keyof typeof KINDS;
 
-const TYPES: Record<Kind, string> = {
+export const TYPES: Record<Kind, string> = {
   single: "Single Card",
   box: "Sealed Product",
   psa: "Graded Card",
@@ -494,15 +494,33 @@ export function normalizeHsCode(value: string) {
   return /^\d{6,13}$/.test(digits) ? digits.replace(/^(\d{4})(\d{2})(\d*)$/, (_, head, sub, rest) => `${head}.${sub}${rest && `.${rest}`}`) : null;
 }
 
+/** 税関の項目（HSコード・原産国）。カード以外（スリーブなど）は番号が違い、日本語版以外は作られた国が違うことがあるので空 */
+export function customsFor(item: Pick<ShopifyItem, "kind" | "language">, settings: ShopifySettings) {
+  return {
+    hsCode: item.kind === "other" ? "" : settings.hsCode,
+    origin: item.kind !== "other" && item.language === "Japanese" ? settings.origin : "",
+  };
+}
+
+/** 画面から送られた設定を、型が合う項目だけ初期値に重ねる（在庫・価格の決まりは変えさせない） */
+export function pickShopifySettings(raw: unknown): ShopifySettings {
+  const settings = { ...DEFAULT_SHOPIFY_SETTINGS };
+  if (!raw || typeof raw !== "object") return settings;
+  for (const key of Object.keys(settings) as (keyof ShopifySettings)[]) {
+    const value = (raw as Record<string, unknown>)[key];
+    if (typeof value === typeof settings[key] && !(FIXED_SHOPIFY_SETTINGS as readonly string[]).includes(key))
+      Object.assign(settings, { [key]: value });
+  }
+  return settings;
+}
+
 /** 書き出す商品の税関用CSV。決められない項目は空にして、件数を返す */
 export function buildCustomsCsv(items: ShopifyItem[], settings: ShopifySettings) {
   const missing = { hsCode: 0, origin: 0 };
   const lines = [csvLine([...CUSTOMS_HEADERS])];
   for (const item of items) {
     if (!item.include || !item.canInclude) continue;
-    // カード以外（スリーブなど）は番号が違い、日本語版以外は作られた国が違うことがある
-    const hsCode = item.kind === "other" ? "" : settings.hsCode;
-    const origin = item.kind !== "other" && item.language === "Japanese" ? settings.origin : "";
+    const { hsCode, origin } = customsFor(item, settings);
     if (!hsCode) missing.hsCode += 1;
     if (!origin) missing.origin += 1;
     if (hsCode || origin)

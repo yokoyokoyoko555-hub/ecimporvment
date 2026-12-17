@@ -63,12 +63,13 @@ type Candidate = { title: string; url: string; thumbnail: string | null; release
 // 公式サイトの分け方: BOX・カートンはブースターとデッキ、ファイル・その他は「その他」（スリーブ・プレイマットなど）
 const officialCategories = (boxType: string) => (boxType === "file" || boxType === "other" ? "others" : "boosters,decks");
 
-export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, words, psaReady }: {
+export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, words, psaReady, shopifyReady }: {
   kind: "psa" | "box";
   boxTypes?: readonly BoxType[];
   initial: SpecialProduct[];
   words: Record<string, string>;
   psaReady: boolean;
+  shopifyReady: boolean;
 }) {
   const [products, setProducts] = useState(initial);
   const [form, setForm] = useState<Form>(emptyForm(kind, kind === "box" ? boxTypes[0] : ""));
@@ -353,6 +354,42 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     }
   }
 
+  // Shopify に直接登録する（商品の CSV と税関用 CSV の代わり）。数件ずつ送る
+  async function registerShopify() {
+    if (busy || !chosen.length) return;
+    const again = chosen.filter((product) => product.shopify_exported_at).length;
+    const warned = chosen.filter((product) => items.get(product.id)!.warnings.some((warning) => warning !== "写真なし")).length;
+    const notes = [
+      again ? `前にShopifyに出した商品: ${again}件（同じ商品コードの商品がShopifyにあれば、作らずに飛ばします）` : "",
+      warned ? `確認が必要な商品: ${warned}件（一覧の「確認」の欄）` : "",
+    ].filter(Boolean);
+    if (!confirm(`${notes.join("\n")}${notes.length ? "\n\n" : ""}${chosen.length}件をShopifyに登録します。よろしいですか？`)) return;
+    setBusy(true);
+    setExportMessage(null);
+    const results: { id: string; code: string; ok: boolean; message: string }[] = [];
+    try {
+      for (let start = 0; start < chosen.length; start += 5) {
+        setExportMessage({ error: false, text: `Shopifyに登録しています（${start}/${chosen.length}件）…` });
+        const response = await request("/api/special-products/shopify", "POST", {
+          ids: chosen.slice(start, start + 5).map((product) => product.id), settings,
+        });
+        results.push(...((await response.json()) as { results: typeof results }).results);
+      }
+    } catch (error) {
+      results.push({ id: "", code: "", ok: false, message: message(error) });
+    } finally {
+      const now = new Date().toISOString();
+      const done = new Set(results.filter((result) => result.ok).map((result) => result.id));
+      setProducts((current) => current.map((product) => (done.has(product.id) ? { ...product, shopify_exported_at: now } : product)));
+      const problems = results.filter((result) => !result.ok || result.message).map((result) => `${result.code ? `${result.code}: ` : ""}${result.message}`);
+      setExportMessage({
+        error: results.some((result) => !result.ok),
+        text: `Shopifyに${done.size}件を登録しました。${problems.length ? ` ${problems.join(" / ")}` : ""}`,
+      });
+      setBusy(false);
+    }
+  }
+
   function exportCustoms() {
     const { csv, missing, count } = buildCustomsCsv(chosen.map((product) => items.get(product.id)!), settings);
     if (!count) return setExportMessage({ error: true, text: "HSコードも原産国も決まっていないので、書き出す商品がありません。" });
@@ -559,8 +596,14 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
           <div className="shopifyActions">
             <span className="shopifySummary">{chosen.length.toLocaleString()}件を選択中</span>
             <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void exportCsv("smaregi")}>スマレジ用CSV</button>
-            <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void exportCsv("shopify")}>Shopify用CSV</button>
-            <button type="button" className="button secondary" disabled={busy || !chosen.length} onClick={exportCustoms}>Shopifyの税関用CSV</button>
+            {shopifyReady ? (
+              <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void registerShopify()}>Shopifyに登録</button>
+            ) : (
+              <>
+                <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void exportCsv("shopify")}>Shopify用CSV</button>
+                <button type="button" className="button secondary" disabled={busy || !chosen.length} onClick={exportCustoms}>Shopifyの税関用CSV</button>
+              </>
+            )}
             <button type="button" className="button secondary" disabled={busy || !chosen.length} onClick={() => void exportCsv("ochanoko")}>おちゃのこ用CSV</button>
           </div>
           {exportMessage && <p role="status" className={exportMessage.error ? "shopifyError" : undefined}>{exportMessage.text}</p>}
