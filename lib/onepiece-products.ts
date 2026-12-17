@@ -11,7 +11,10 @@ const MAX_PAGES = 40;
 const CACHE_MS = 6 * 60 * 60 * 1000;
 const HEADERS = { "User-Agent": "Mozilla/5.0 (compatible; CardFlow)" };
 
+export type OfficialCategory = "boosters" | "decks" | "others";
+
 export type OfficialProduct = {
+  category: OfficialCategory | null; // 公式サイトの分け方（ブースター・デッキ・その他）
   code: string; // 【】の中（例: OP-07）
   title: string; // 一覧の名前（例: ブースターパック 500年後の未来【OP-07】）
   name: string; // 【】と種類の言葉を外した名前（例: 500年後の未来）
@@ -39,6 +42,7 @@ const KIND_WORDS = /^(?:ブースターパック|エクストラブースター|
 export function parseProductList(html: string): { products: OfficialProduct[]; lastPage: number } {
   const products: OfficialProduct[] = [];
   for (const block of html.split(/<li class="linkListColBox"/).slice(1)) {
+    const category = block.match(/^\s*data-cat="([a-z]+)"/)?.[1];
     const href = block.match(/<a href="([^"]+)"/)?.[1];
     const title = block.match(/<h4 class="linkListColTitle">([\s\S]*?)<\/h4>/)?.[1];
     if (!href || !title) continue;
@@ -46,6 +50,7 @@ export function parseProductList(html: string): { products: OfficialProduct[]; l
     const code = cleanTitle.match(/【([^】]+)】\s*$/)?.[1]?.trim() ?? "";
     const image = block.match(/data-src="([^"]+)"/)?.[1] ?? block.match(/<img[^>]+src="([^"]+)"/)?.[1];
     products.push({
+      category: category === "boosters" || category === "decks" || category === "others" ? category : null,
       code,
       title: cleanTitle,
       name: cleanTitle.replace(/【[^】]*】\s*$/, "").replace(KIND_WORDS, "").trim(),
@@ -93,12 +98,8 @@ export async function officialProducts(): Promise<OfficialProduct[]> {
   return products;
 }
 
-/** 弾のコードに合う商品（例: OP-07）。写真は BOX・パックの順 */
-export async function findOfficialProduct(setCode: string): Promise<(OfficialProduct & { images: string[] }) | null> {
-  const key = codeKey(setCode);
-  if (!key) return null;
-  const product = (await officialProducts()).find((item) => item.code && codeKey(item.code) === key);
-  if (!product) return null;
+/** 商品ページを開いて写真を足す（BOX・パックの順。開けなくても一覧の写真は使う） */
+export async function withImages(product: OfficialProduct): Promise<OfficialProduct & { images: string[] }> {
   let images: string[] = [];
   try {
     images = parseProductImages(await fetchText(product.url), product.url);
@@ -107,4 +108,57 @@ export async function findOfficialProduct(setCode: string): Promise<(OfficialPro
   }
   if (product.thumbnail && !images.includes(product.thumbnail)) images.push(product.thumbnail);
   return { ...product, images };
+}
+
+/** 弾のコードに合う商品（例: OP-07） */
+export async function findOfficialProduct(setCode: string) {
+  const key = codeKey(setCode);
+  if (!key) return null;
+  const product = (await officialProducts()).find((item) => item.code && codeKey(item.code) === key);
+  return product ? withImages(product) : null;
+}
+
+/** 公式サイトの商品ページの URL か（貼り付けた URL。https://www.onepiece-cardgame.com/products/… だけ） */
+export function officialPageUrl(value: string) {
+  try {
+    const url = new URL(value.trim());
+    if (url.hostname !== "www.onepiece-cardgame.com" || !/^\/products\/.+\.(?:html|php)$/.test(url.pathname)) return null;
+    return `${OFFICIAL_ORIGIN}${url.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+/** 商品ページの名前（一覧にないときに使う。<title> の「 | 」「 − 」より前） */
+export function parsePageTitle(html: string) {
+  const title = decode(html.match(/<title>([^<]*)<\/title>/)?.[1] ?? "").split(/\s[|｜−–-]\s/)[0]?.trim() ?? "";
+  return title;
+}
+
+/** 商品ページの URL で探す。一覧にあれば一覧の内容、なければページの名前と写真だけ */
+export async function officialProductByUrl(value: string) {
+  const url = officialPageUrl(value);
+  if (!url) return null;
+  const listed = (await officialProducts()).find((item) => item.url === url);
+  if (listed) return withImages(listed);
+  const html = await fetchText(url);
+  const title = parsePageTitle(html);
+  if (!title) return null;
+  return {
+    category: null, code: title.match(/【([^】]+)】\s*$/)?.[1]?.trim() ?? "", title,
+    name: title.replace(/【[^】]*】\s*$/, "").replace(KIND_WORDS, "").trim(), url, thumbnail: null,
+    releaseDate: null, msrp: null, images: parseProductImages(html, url),
+  };
+}
+
+const searchKey = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[\s\-‐－ー―_・&＆!！?？()（）［］\[\]【】「」『』.,、。'"]/g, "");
+
+/** 言葉で探す（全部の言葉を含む商品。スリーブ・プレイマットなど弾のコードがない商品用） */
+export function searchProducts(products: OfficialProduct[], words: string, categories: OfficialCategory[] = [], limit = 20) {
+  const keys = words.normalize("NFKC").split(/\s+/).map(searchKey).filter(Boolean);
+  if (!keys.length) return [];
+  return products
+    .filter((product) => !categories.length || (product.category && categories.includes(product.category)))
+    .filter((product) => keys.every((key) => searchKey(product.title).includes(key)))
+    .slice(0, limit);
 }

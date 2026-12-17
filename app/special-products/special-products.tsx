@@ -59,6 +59,9 @@ const imageLines = (value: string) => value.split("\n").map((line) => line.trim(
 const isUrl = (line: string) => /^https?:\/\//.test(line);
 
 type Official = { title: string; url: string; release_date: string | null; msrp: string | null; warning: string | null };
+type Candidate = { title: string; url: string; thumbnail: string | null; release_date: string | null; msrp: string | null };
+// 公式サイトの分け方: BOX・カートンはブースターとデッキ、ファイル・その他は「その他」（スリーブ・プレイマットなど）
+const officialCategories = (boxType: string) => (boxType === "file" || boxType === "other" ? "others" : "boosters,decks");
 
 export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, words, psaReady }: {
   kind: "psa" | "box";
@@ -79,6 +82,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   const [label, setLabel] = useState<PsaLabel | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [official, setOfficial] = useState<Official | null>(null);
+  const [officialWords, setOfficialWords] = useState("");
+  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const first = useRef<HTMLInputElement>(null);
 
@@ -155,27 +160,60 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   const removeImage = (url: string) => setForm((current) => ({ ...current, images: imageLines(current.images).filter((line) => line !== url).join("\n") }));
   const firstImage = (url: string) => addImages([url], true);
 
-  // ワンピースの未開封品: 弾のコードで公式サイトを探し、名前（空のときだけ）と写真（BOX・パック）を入れる
-  async function lookupOfficial() {
-    const code = normalizeSetCode(form.set_code);
-    if (busy || !code) return;
+  // ワンピースの未開封品: 公式サイトから名前（空のときだけ）と写真（BOX・パック）を入れる。
+  // 探し方は、弾のコード（?code=）・商品ページの URL（?url=）・言葉（?q=。候補を出して選ぶ）
+  async function fetchOfficial(params: Record<string, string>) {
+    const response = await fetch(`/api/special-products/official?${new URLSearchParams(params)}`);
+    const result = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(result?.error || "公式サイトで探せませんでした");
+    return result;
+  }
+
+  function applyOfficial(result: Official & { name: string; urls: string[] }, code = "") {
+    const names = code ? lookupNames(form.game, "box", code) : null;
+    setForm((current) => ({
+      ...current, ...(code ? { set_code: code } : {}),
+      name: current.name || names?.[0] || result.name, name_en: current.name_en || names?.[1] || "",
+    }));
+    addImages(result.urls, true);
+    setOfficial(result);
+    setCandidates(null);
+  }
+
+  async function runOfficial(task: () => Promise<void>) {
+    if (busy) return;
     setBusy(true);
     setFormMessage(null);
-    setOfficial(null);
     try {
-      const response = await fetch(`/api/special-products/official?code=${encodeURIComponent(code)}`);
-      const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error || "公式サイトで探せませんでした");
-      const names = lookupNames(form.game, "box", code);
-      setForm((current) => ({ ...current, set_code: code, name: current.name || names?.[0] || result.name, name_en: current.name_en || names?.[1] || "" }));
-      addImages(result.urls as string[], true);
-      setOfficial(result as Official);
+      await task();
     } catch (error) {
       setFormMessage({ error: true, text: message(error) });
     } finally {
       setBusy(false);
     }
   }
+
+  const lookupOfficial = () => runOfficial(async () => {
+    const code = normalizeSetCode(form.set_code);
+    if (!code) return;
+    setOfficial(null);
+    applyOfficial(await fetchOfficial({ code }), code);
+  });
+
+  const searchOfficial = () => runOfficial(async () => {
+    const words = officialWords.trim();
+    if (!words) return;
+    setOfficial(null);
+    const result = await fetchOfficial({ q: words, cat: officialCategories(form.box_type) });
+    if (result.candidates) {
+      setCandidates(result.candidates as Candidate[]);
+      if (!result.candidates.length) setFormMessage({ error: true, text: "公式サイトに合う商品がありませんでした。言葉を変えるか、商品ページの URL を貼るか、写真をアップロードしてください" });
+    } else applyOfficial(result);
+  });
+
+  const pickOfficial = (candidate: Candidate) => runOfficial(async () => {
+    applyOfficial(await fetchOfficial({ url: candidate.url }));
+  });
 
   async function uploadImages(files: FileList | null) {
     if (busy || !files?.length) return;
@@ -227,6 +265,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
       setEditing(null);
       setLabel(null);
       setOfficial(null);
+      setCandidates(null);
+      setOfficialWords("");
       first.current?.focus();
     } catch (error) {
       setFormMessage({ error: true, text: message(error) });
@@ -255,6 +295,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     setForm(emptyForm(kind, kind === "box" ? boxTypes[0] : ""));
     setLabel(null);
     setOfficial(null);
+    setCandidates(null);
+    setOfficialWords("");
     setFormMessage(null);
   }
 
@@ -401,6 +443,31 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
               </label>
             )}
             {!isPsa && input("code", `商品コード（空なら自動）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: suggestCode(form), disabled: codeLocked })}
+            {!isPsa && form.game === "ワンピースカード" && (
+              <div className="wide officialSearch">
+                <label>
+                  公式サイトで探す（言葉か、公式サイトの商品ページの URL を貼る）
+                  <input
+                    type="search" value={officialWords} onChange={(event) => setOfficialWords(event.target.value)}
+                    placeholder={form.box_type === "file" || form.box_type === "other" ? "例: スリーブ 17 / プレミアムカードコレクション" : "例: 神の支配 / https://www.onepiece-cardgame.com/products/op18.html"}
+                    onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void searchOfficial(); } }}
+                  />
+                </label>
+                <button type="button" className="button secondary" disabled={busy || !officialWords.trim()} onClick={() => void searchOfficial()}>探す</button>
+              </div>
+            )}
+            {candidates && candidates.length > 0 && (
+              <div className="wide officialCandidates">
+                <span className="subtitle">押すと、名前（空のとき）と写真が入ります。</span>
+                {candidates.map((candidate) => (
+                  <button key={candidate.url} type="button" className="officialCandidate" disabled={busy} onClick={() => void pickOfficial(candidate)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {candidate.thumbnail ? <img src={candidate.thumbnail} alt="" /> : <span className="noThumb">写真なし</span>}
+                    <span>{candidate.title}<small>{[candidate.release_date, candidate.msrp].filter(Boolean).join(" / ")}</small></span>
+                  </button>
+                ))}
+              </div>
+            )}
             {official && (
               <div className="wide specialPreview">
                 <div><b>公式サイト</b><a href={official.url} target="_blank" rel="noreferrer">{official.title}</a></div>

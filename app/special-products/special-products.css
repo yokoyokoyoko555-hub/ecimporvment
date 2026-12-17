@@ -19,3 +19,11 @@
 .special .imageThumb{margin:0;display:grid;gap:4px;justify-items:center}
 .special .imageThumb figcaption{display:flex;gap:10px;font-size:12px;color:#5b6b66}
 .special .linkButton{background:none;border:0;padding:0;color:#1f6f5c;text-decoration:underline;cursor:pointer;font-size:12px}
+.special .officialSearch{display:flex;gap:8px;align-items:flex-end}
+.special .officialSearch label{display:grid;gap:4px;flex:1}
+.special .officialCandidates{display:grid;gap:6px}
+.special .officialCandidate{display:flex;gap:10px;align-items:center;text-align:left;background:#fff;border:1px solid #cfd8d4;border-radius:6px;padding:6px;cursor:pointer}
+.special .officialCandidate:hover{border-color:#1f6f5c}
+.special .officialCandidate img,.special .officialCandidate .noThumb{width:56px;height:56px;object-fit:contain;flex:none}
+.special .officialCandidate .noThumb{display:grid;place-items:center;font-size:11px;color:#8a9a95;background:#f3f6f5}
+.special .officialCandidate small{display:block;color:#5b6b66;font-size:12px}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { codeKey, parseProductImages, parseProductList } from "../lib/onepiece-products";
+import { codeKey, officialPageUrl, parsePageTitle, parseProductImages, parseProductList, searchProducts, type OfficialProduct } from "../lib/onepiece-products";
 
 // 公式サイトの商品一覧（2026-12 時点の作り。古い弾は .php、新しい弾は .html）
 const LIST = "<ul><li class=\"linkListColBox\" data-cat=\"boosters\">\n                    <a href=\"https://www.onepiece-cardgame.com/products/boosters/op07.php\" class=\"linkListColItem\">\n                      <div class=\"linkListColThumb\">\n                        <img class=\"lazy\" src=\"/renewal/images/common/thumbnail/img_thumbnail_sq.webp\" data-src=\"https://www.onepiece-cardgame.com/renewal/images/products/boosters/op07/img_item01.webp?_=3f9e53c67934c577870a75b0d69f05bc\" alt=\"\">\n                      </div>\n                      <div class=\"linkListColDetail\">\n                                                  <div class=\"linkListColHead\">\n                                                          <span class=\"linkListColCat\">ブースター</span>\n                                                                                                              </div>\n                                                <h4 class=\"linkListColTitle\">ブースターパック 500年後の未来【OP-07】</h4>\n                                                  <p class=\"linkListColDate\"><span class=\"head\">発売日</span><time class=\"newsDate\" datetime=\"2024-02-24\">2024.02.24(土)</time></p>\n                                                                          <p class=\"linkListColPrice\"><span class=\"head\">メーカー希望小売価格</span><span class=\"data\">220円(税込)</span></p>\n                                              </div>\n                    </a>\n                                          <a class=\"linkListColBtn\" href=\"https://www.onepiece-cardgame.com/cardlist/?series=550107\">収録カード</a>\n                                      </li><li class=\"linkListColBox\" data-cat=\"decks\">\n                    <a href=\"https://www.onepiece-cardgame.com/products/decks/st13.php\" class=\"linkListColItem\">\n                      <div class=\"linkListColThumb\">\n                        <img class=\"lazy\" src=\"/renewal/images/common/thumbnail/img_thumbnail_sq.webp\" data-src=\"https://www.onepiece-cardgame.com/renewal/images/products/decks/st13/img_item01.webp?_=3f9e53c67934c577870a75b0d69f05bc\" alt=\"\">\n                      </div>\n                      <div class=\"linkListColDetail\">\n                                                  <div class=\"linkListColHead\">\n                                                          <span class=\"linkListColCat\">デッキ</span>\n                                                                                                              </div>\n                                                <h4 class=\"linkListColTitle\">アルティメットデッキ 3兄弟の絆【ST-13】</h4>\n                                                  <p class=\"linkListColDate\"><span class=\"head\">発売日</span><time class=\"newsDate\" datetime=\"2023-12-23\">2023.12.23(土)</time></p>\n                                                                          <p class=\"linkListColPrice\"><span class=\"head\">メーカー希望小売価格</span><span class=\"data\">3,190円(税込)</span></p>\n                                              </div>\n                    </a>\n                                          <a class=\"linkListColBtn\" href=\"https://www.onepiece-cardgame.com/cardlist/?series=550013\">収録カード</a>\n                                      </li></ul><a class=\"filterColBtn filterColBtnAll is-current\" href=\"?subcategory=all&amp;page=1\" data-cat=\"all\">すべての商品</a><a class=\"pagerColPrev\" href=\"?subcategory=all&amp;page=11\"></a><a href=\"?subcategory=all&amp;page=1\" class=\"pageBtn \">1</a><a href=\"?page=16\">16</a>";
@@ -31,4 +31,34 @@ test("新しい弾の商品ページは BOX の写真を先に、パックの写
 test("弾のコードは書き方が違っても同じものとして比べる", () => {
   assert.equal(codeKey("OP-07"), codeKey("op07"));
   assert.equal(codeKey("ＯＰ－０７"), "OP07");
+});
+
+const product = (title: string, category: OfficialProduct["category"]): OfficialProduct => ({
+  category, code: "", title, name: title, url: `https://www.onepiece-cardgame.com/products/${encodeURIComponent(title)}.html`,
+  thumbnail: null, releaseDate: null, msrp: null,
+});
+
+test("言葉で探す: 全部の言葉を含む商品。種類で公式サイトの分け方をしぼる。記号や空白の違いは気にしない", () => {
+  const products = [
+    product("オフィシャルカードスリーブ 17", "others"),
+    product("リミテッドカードスリーブ スタンダードオレンジシルバー", "others"),
+    product("プレミアムカードコレクション -6 assort vol.2-", "others"),
+    product("ブースターパック 神の支配【OP-18】", "boosters"),
+  ];
+  assert.deepEqual(searchProducts(products, "スリーブ 17", ["others"]).map((p) => p.title), ["オフィシャルカードスリーブ 17"]);
+  assert.equal(searchProducts(products, "スリーブ", ["others"]).length, 2);
+  assert.deepEqual(searchProducts(products, "6assort", ["others"]).map((p) => p.title), ["プレミアムカードコレクション -6 assort vol.2-"]);
+  assert.deepEqual(searchProducts(products, "神の支配", ["others"]), []);
+  assert.equal(searchProducts(products, "神の支配", ["boosters", "decks"]).length, 1);
+  assert.equal(parseProductList(LIST).products.find((p) => codeKey(p.code) === "OP07")?.category, "boosters");
+});
+
+test("貼り付けた URL は公式サイトの商品ページだけ使う", () => {
+  assert.equal(officialPageUrl(" https://www.onepiece-cardgame.com/products/sleeve047.html?x=1 "), "https://www.onepiece-cardgame.com/products/sleeve047.html");
+  assert.equal(officialPageUrl("https://www.onepiece-cardgame.com/products/other/sleeve001.php"), "https://www.onepiece-cardgame.com/products/other/sleeve001.php");
+  assert.equal(officialPageUrl("https://example.com/products/sleeve047.html"), null);
+  assert.equal(officialPageUrl("https://www.onepiece-cardgame.com/cardlist/"), null);
+  assert.equal(officialPageUrl("スリーブ"), null);
+  assert.equal(parsePageTitle("<title>オフィシャルカードスリーブ 17 | ONE PIECEカードゲーム公式サイト</title>"), "オフィシャルカードスリーブ 17");
+  assert.equal(parsePageTitle("<title>ブースターパック 500年後の未来 − PRODUCTS｜ONE PIECE</title>"), "ブースターパック 500年後の未来");
 });
