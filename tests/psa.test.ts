@@ -80,6 +80,15 @@ test("PSAの写真のURLを表と裏に分ける", async () => {
     { front: "https://e.com/f.jpg", back: "https://e.com/b.jpg" });
   assert.deepEqual(readPsaImages({ imaging: { images: [{ isFront: false, url: "https://e.com/b.jpg" }, { isFront: true, url: "https://e.com/f.jpg" }] } }),
     { front: "https://e.com/f.jpg", back: "https://e.com/b.jpg" });
+  // 本物の窓口の形（2026-12-18）: imageDetails の一覧。面は imageSide、小さい見本は使わず大きいものを優先する
+  assert.deepEqual(readPsaImages({ imageDetails: [
+    { imageSide: "Front", imageSize: "Thumbnail", imageUrl: "https://i.com/ft.jpg", imageType: "Image" },
+    { imageSide: "Front", imageSize: "Medium", imageUrl: "https://i.com/fm.jpg", imageType: "Image" },
+    { imageSide: "Front", imageSize: "Large", imageUrl: "https://i.com/fl.jpg", imageType: "Image" },
+    { imageSide: "Back", imageSize: "Large", imageUrl: "https://i.com/bl.jpg", imageType: "Image" },
+  ] }), { front: "https://i.com/fl.jpg", back: "https://i.com/bl.jpg" });
+  assert.deepEqual(readPsaImages({ imageDetails: [{ imageSide: "BACK", imageSize: "", imageUrl: "https://i.com/b.jpg", imageType: "" }] }),
+    { back: "https://i.com/b.jpg" });
   let url = "";
   const images = await lookupPsaImages("12345678", "key", async (input) => {
     url = String(input);
@@ -89,4 +98,7 @@ test("PSAの写真のURLを表と裏に分ける", async () => {
   assert.deepEqual(images, { front: "https://example.com/front.jpg" });
   await assert.rejects(lookupPsaImages("12345678", "key", async () => new Response(JSON.stringify({ imaging: { photo: "https://e.com/161623076.jpg?x=1" } }))),
     /写真のURLが見つかりません.*項目: imaging \/ 写真らしい項目: \{"imaging":\{"photo":"url\(#\.jpg\)"\}\}/);
+  // 取れないときは、面・大きさの短い文字は見せる
+  await assert.rejects(lookupPsaImages("12345678", "key", async () => new Response(JSON.stringify({ imageDetails: [{ imageSide: "Top", imageUrl: "https://e.com/x.jpg" }] }))),
+    /\{"imageDetails":\[\{"imageSide":"Top","imageUrl":"url\(x\.jpg\)"\}\]\}/);
 });

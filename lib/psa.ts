@@ -152,25 +152,38 @@ export type PsaImages = { front?: string; back?: string };
 
 /**
  * PSA が撮ったケースの写真（表・裏）のURL。ないときは空。
- * 新しい窓口の imaging の形は仕様書に書かれていないので、応答の中の https の URL を探し、
- * 場所の名前（front / back）か、横にある「表かどうか」の印で表・裏を決める。小さい見本（thumb など）は使わない
+ * 新しい窓口は imageDetails: [{ imageSide, imageSize, imageUrl, imageType }] の形（2026-12-18 本物の応答で確認）。
+ * 仕様書には値が書かれていないので、応答の中の https の URL を探し、横にある「表かどうか」の印か「面」の文字（imageSide など）、
+ * なければ場所の名前（front / back）で表・裏を決める。小さい見本（thumb など）は使わず、大きいもの（large など）を優先する
  */
 export function readPsaImages(body: unknown): PsaImages {
-  const images: PsaImages = {};
+  const best: Record<"front" | "back", { url: string; score: number } | undefined> = { front: undefined, back: undefined };
+  const sideOf = (text: string) => (/front|obverse/i.test(text) ? "front" : /back|reverse/i.test(text) ? "back" : null);
   const visit = (value: unknown, path: string) => {
     if (Array.isArray(value)) return value.forEach((item, index) => visit(item, `${path}.${index}`));
     if (!value || typeof value !== "object") return;
     const entry = value as Json;
     const frontFlag = Object.keys(entry).find((key) => /front/i.test(key) && typeof entry[key] === "boolean");
+    const sideKey = Object.keys(entry).find((key) => /side/i.test(key) && typeof entry[key] === "string");
+    // 同じ所にある大きさ・種類の文字（imageSize・imageType など）。URL は入れない
+    const labels = Object.entries(entry)
+      .filter(([key, item]) => typeof item === "string" && /size|type|kind|variant/i.test(key) && !/^https?:/.test(item as string))
+      .map(([, item]) => item as string).join(" ");
     for (const [key, item] of Object.entries(entry)) {
       const where = `${path}.${key}`.toLowerCase();
       if (typeof item !== "string") { visit(item, where); continue; }
-      if (!/^https:\/\//.test(item) || /thumb|small|preview/.test(where)) continue;
-      const side = frontFlag ? (entry[frontFlag] ? "front" : "back") : /front|obverse/.test(where) ? "front" : /back|reverse/.test(where) ? "back" : null;
-      if (side) images[side] ??= item;
+      if (!/^https:\/\//.test(item) || /thumb|small|preview/i.test(`${where} ${labels}`)) continue;
+      const side = frontFlag ? (entry[frontFlag] ? "front" : "back") : (sideKey && sideOf(entry[sideKey] as string)) || sideOf(where);
+      if (!side) continue;
+      const score = /large|original|full|high|hires|big/i.test(labels) ? 2 : /medium/i.test(labels) ? 1 : 0;
+      const current = best[side];
+      if (!current || score > current.score) best[side] = { url: item, score };
     }
   };
   visit(body, "");
+  const images: PsaImages = {};
+  if (best.front) images.front = best.front.url;
+  if (best.back) images.back = best.back.url;
   return images;
 }
 
@@ -191,10 +204,15 @@ export async function lookupPsaImages(cert: string, token: string, request: type
 }
 
 /** 応答の形（項目の名前と型）だけを取り出す */
-function shape(value: unknown, depth = 0): unknown {
-  if (Array.isArray(value)) return value.length ? [shape(value[0], depth + 1)] : [];
-  if (typeof value === "string") return /^https?:\/\//.test(value) ? `url(${value.split("?")[0].split("/").slice(-1)[0].replace(/\d{6,}/g, "#")})` : "string";
+function shape(value: unknown, depth = 0, key = ""): unknown {
+  // 一覧は先頭の3件まで（表・裏・大きさの違いが見えるように）
+  if (Array.isArray(value)) return value.slice(0, 3).map((item) => shape(item, depth + 1));
+  if (typeof value === "string") {
+    if (/^https?:\/\//.test(value)) return `url(${value.split("?")[0].split("/").slice(-1)[0].replace(/\d{6,}/g, "#")})`;
+    // 面・大きさ・種類の短い文字は、そのまま見せる（個人の情報は入らない）
+    return /side|size|type|kind/i.test(key) && /^[\w -]{1,20}$/.test(value) ? value : "string";
+  }
   if (!value || typeof value !== "object") return typeof value;
   if (depth > 4) return "object";
-  return Object.fromEntries(Object.entries(value as Json).map(([key, item]) => [key, shape(item, depth + 1)]));
+  return Object.fromEntries(Object.entries(value as Json).map(([name, item]) => [name, shape(item, depth + 1, name)]));
 }
