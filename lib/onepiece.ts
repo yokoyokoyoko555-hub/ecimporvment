@@ -144,7 +144,18 @@ export function parseTierOneOnePieceCards(
     });
   });
 
-  return cards;
+  // パラレルは「L (パラレル)」のようにレアリティの横に書いてあるだけなので、通常版と分ける（P1, P2…）。
+  // 分けないと通常版と同じ商品になって入らない（2026-12-18 ST-37 で確認）
+  const parallel = /\s*[（(][^）)]*パラレル[^）)]*[）)]\s*/;
+  const seen = new Map<string, number>();
+  const marked = cards.map((card) => {
+    if (!card.rarity || !parallel.test(card.rarity)) return card;
+    const number = (seen.get(card.cardNumber) || 0) + 1;
+    seen.set(card.cardNumber, number);
+    return { ...card, variationCode: `P${number}`, isParallel: true, rarity: card.rarity.replace(parallel, "").trim() || null };
+  });
+  return marked.map((card) =>
+    card.isParallel ? { ...card, rarity: displayedRarity(card.rarity, card.variationCode, seen.get(card.cardNumber) || 0) ?? card.rarity } : card);
 }
 
 export async function fetchOnePieceCards(url: string) {

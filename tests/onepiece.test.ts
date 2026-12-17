@@ -103,3 +103,23 @@ test("公式のSPカード表記を画像番号による推定より優先する
   assert.equal(cards[0].variationCode, "P3");
   assert.equal(cards[0].rarity, "SP");
 });
+
+test("ティアワンメディアの「(パラレル)」を、通常版と別のパラレル（P1）にする", () => {
+  const block = (number: string, rarity: string, name: string) => `
+    <p class="wp-block-paragraph"><span>${number}<span>|</span>${rarity}<span>|</span>CHARACTER</span></p>
+    <p class="wp-block-paragraph"><strong>${name}</strong></p>
+    <div class="wp-block-columns">
+      <figure class="wp-block-image"><img src="https://e.com/${name}.webp"></figure>
+      <table><tbody><tr><td><strong>色</strong></td><td>赤</td></tr></tbody></table>
+    </div>`;
+  const cards = parseTierOneOnePieceCards(
+    block("ST37-001", "L", "ルフィ") + block("ST37-005", "C", "ナミ") + block("ST37-001", "L (パラレル)", "ルフィ") + block("ST37-005", "C（パラレル）", "ナミ"),
+    "https://tier-one-onepiece.jp/blog/st37-card-list/",
+  );
+  assert.deepEqual(cards.map((item) => [item.cardNumber, item.variationCode, item.rarity, item.isParallel]), [
+    ["ST37-001", "N", "L", false],
+    ["ST37-005", "N", "C", false],
+    ["ST37-001", "P1", "リーダーパラレル", true],
+    ["ST37-005", "P1", "パラレル", true],
+  ]);
+});
