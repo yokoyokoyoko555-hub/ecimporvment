@@ -1,1 +1,19 @@
-.guideSteps{display:grid;gap:14px}.guideStep{display:grid;grid-template-columns:42px 1fr;gap:15px;align-items:start;padding:18px 0;border-bottom:1px solid var(--line)}.guideStep:last-child{border-bottom:0}.stepNumber{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--lime);color:#214c3f;font-weight:800}.guideStep h3{margin:1px 0 6px;font-size:16px}.guideStep p{margin:0;color:var(--muted);line-height:1.7}.guideNote{margin-top:18px;padding:18px;border-radius:12px;background:#f8faf9;border:1px solid var(--line)}.guideNote h3{margin:0 0 8px;font-size:15px}.guideNote p{margin:0;color:var(--muted);line-height:1.7}
+.stepNumber{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--lime);color:#214c3f;font-weight:800;position:relative;z-index:1}
+.guideTabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.guideTabs a{padding:9px 14px;border:1px solid var(--line);border-radius:999px;background:white;color:var(--ink);text-decoration:none;font-weight:700;font-size:14px}.guideTabs a:hover{border-color:var(--green);color:var(--green)}
+.guideLegend{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}
+.guideFlow{margin-bottom:18px;scroll-margin-top:16px}.guideFlow h2{margin:0 0 6px;font-size:19px}.guideFlowHead{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:14px}.guideFlowHead p{margin:0;color:var(--muted)}
+.flowChart{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.flowChart li{display:grid;grid-template-columns:42px 1fr;gap:14px;position:relative;padding-bottom:22px}
+/* 手順のあいだの線と矢印 */
+.flowChart li:not(:last-child)::before{content:"";position:absolute;left:18px;top:38px;bottom:0;width:2px;background:#c9d6d1}
+.flowChart li:not(:last-child)::after{content:"";position:absolute;left:13px;bottom:2px;border:6px solid transparent;border-top:8px solid #c9d6d1}
+.flowBox{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:white}
+.flowChart li.optional .flowBox{border-style:dashed;background:#fbfcfb}
+.flowBox h3{margin:6px 0 4px;font-size:15px}.flowBox p{margin:0;color:var(--muted);line-height:1.7;font-size:14px}
+.flowTags{display:flex;flex-wrap:wrap;gap:6px}
+.place,.autoMark,.optionalMark{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}
+.placeCardflow{background:#dff5b5;color:#214c3f}.placeOchanoko{background:#ffe3c7;color:#8b4a0f}.placeSmaregi{background:#d9ecff;color:#1d4f86}.placeAdmin{background:#ece3ff;color:#4b2f8a}.placeShopify{background:#d7f2e6;color:#0e5c3d}
+.autoMark{background:#176b52;color:white}.optionalMark{background:white;color:var(--muted);border:1px dashed #b8c4bf}
+.guideFlowNote{margin:4px 0 0;padding:12px 14px;border-radius:10px;background:#f8faf9;border:1px solid var(--line);color:var(--muted);font-size:14px;line-height:1.7}
+.guideFlowNote+.guideFlowNote{margin-top:8px}
+@media(max-width:560px){.guideFlowHead{flex-direction:column}}
