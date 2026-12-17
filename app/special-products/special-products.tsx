@@ -55,6 +55,10 @@ async function request(url: string, method: string, body: unknown) {
 }
 
 const isPsaImage = (line: string) => /\/api\/psa-images\/[0-9a-f]{32}\.jpg$/.test(line);
+const imageLines = (value: string) => value.split("\n").map((line) => line.trim()).filter(Boolean);
+const isUrl = (line: string) => /^https?:\/\//.test(line);
+
+type Official = { title: string; url: string; release_date: string | null; msrp: string | null; warning: string | null };
 
 export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, words, psaReady }: {
   kind: "psa" | "box";
@@ -74,6 +78,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   const [exportMessage, setExportMessage] = useState<{ error: boolean; text: string } | null>(null);
   const [label, setLabel] = useState<PsaLabel | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
+  const [official, setOfficial] = useState<Official | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const first = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -141,6 +147,55 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     }
   }
 
+  // 写真の欄: 足す（同じものは入れない）・外す・先頭にする
+  const addImages = (urls: string[], front = false) => setForm((current) => {
+    const lines = imageLines(current.images).filter((line) => !urls.includes(line));
+    return { ...current, images: (front ? [...urls, ...lines] : [...lines, ...urls]).join("\n") };
+  });
+  const removeImage = (url: string) => setForm((current) => ({ ...current, images: imageLines(current.images).filter((line) => line !== url).join("\n") }));
+  const firstImage = (url: string) => addImages([url], true);
+
+  // ワンピースの未開封品: 弾のコードで公式サイトを探し、名前（空のときだけ）と写真（BOX・パック）を入れる
+  async function lookupOfficial() {
+    const code = normalizeSetCode(form.set_code);
+    if (busy || !code) return;
+    setBusy(true);
+    setFormMessage(null);
+    setOfficial(null);
+    try {
+      const response = await fetch(`/api/special-products/official?code=${encodeURIComponent(code)}`);
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || "公式サイトで探せませんでした");
+      const names = lookupNames(form.game, "box", code);
+      setForm((current) => ({ ...current, set_code: code, name: current.name || names?.[0] || result.name, name_en: current.name_en || names?.[1] || "" }));
+      addImages(result.urls as string[], true);
+      setOfficial(result as Official);
+    } catch (error) {
+      setFormMessage({ error: true, text: message(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadImages(files: FileList | null) {
+    if (busy || !files?.length) return;
+    setBusy(true);
+    setFormMessage(null);
+    try {
+      const body = new FormData();
+      for (const file of Array.from(files)) body.append("files", file);
+      const response = await fetch("/api/special-products/images", { method: "POST", body });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || "写真をアップロードできませんでした");
+      addImages(result.urls as string[]);
+    } catch (error) {
+      setFormMessage({ error: true, text: `写真: ${message(error)}` });
+    } finally {
+      setBusy(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
   const preview = useMemo(() => {
     const parsed = specialProductSchema.safeParse(toInput(form));
     if (!parsed.success) return { ja: japaneseTitle(form), item: null, error: parsed.error.issues[0]?.message };
@@ -171,6 +226,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
       setForm({ ...emptyForm(form.kind), game: form.game, language: form.language, box_type: form.box_type });
       setEditing(null);
       setLabel(null);
+      setOfficial(null);
       first.current?.focus();
     } catch (error) {
       setFormMessage({ error: true, text: message(error) });
@@ -198,6 +254,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     setEditing(null);
     setForm(emptyForm(kind, kind === "box" ? boxTypes[0] : ""));
     setLabel(null);
+    setOfficial(null);
     setFormMessage(null);
   }
 
@@ -319,7 +376,15 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                     </select>
                   </label>
                 )}
-                {input("set_code", "弾のコード", { ref: first, list: "sets", placeholder: "OP-18", onBlur: (event) => commitCode(event.target.value) })}
+                <div className="officialLookup">
+                  {input("set_code", "弾のコード", {
+                    ref: first, list: "sets", placeholder: "OP-18", onBlur: (event) => commitCode(event.target.value),
+                    onKeyDown: (event) => { if (event.key === "Enter" && form.game === "ワンピースカード") { event.preventDefault(); void lookupOfficial(); } },
+                  })}
+                  {form.game === "ワンピースカード" && (
+                    <button type="button" className="button secondary" disabled={busy || !form.set_code.trim()} onClick={() => void lookupOfficial()}>公式サイトから取る</button>
+                  )}
+                </div>
                 {input("name", "弾の名前（必須。コードを入れると自動）")}
                 {input("name_en", "弾の英語名")}
               </>
@@ -336,17 +401,37 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
               </label>
             )}
             {!isPsa && input("code", `商品コード（空なら自動）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: suggestCode(form), disabled: codeLocked })}
+            {official && (
+              <div className="wide specialPreview">
+                <div><b>公式サイト</b><a href={official.url} target="_blank" rel="noreferrer">{official.title}</a></div>
+                <div>{[official.release_date && `発売日 ${official.release_date}`, official.msrp && `希望小売価格 ${official.msrp}`].filter(Boolean).join(" / ")}</div>
+                {official.warning && <div className="warning">確認: {official.warning}</div>}
+              </div>
+            )}
             <label className="wide">
-              写真（1行に1つ。おちゃのこの画像管理に入れた画像のファイル名か、https:// で始まるURL。空でもよく、あとからShopifyの画面で足せます）
+              写真（1行に1つ。下の「写真を追加」でアップロードするか、おちゃのこの画像管理に入れた画像のファイル名か、https:// で始まるURL。1枚目がShopifyの代表の写真になります）
               <textarea name="images" placeholder="psa-12345678.jpg" value={form.images} onChange={(event) => set({ images: event.target.value })} />
             </label>
-            {form.images.split("\n").some((line) => isPsaImage(line.trim())) && (
+            <div className="wide shopifyActions">
+              <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(event) => void uploadImages(event.target.files)} />
+              <button type="button" className="button secondary" disabled={busy} onClick={() => fileInput.current?.click()}>写真を追加（アップロード）</button>
+              <span className="subtitle">スマホでは、その場で撮った写真も選べます。一度に10枚まで。</span>
+            </div>
+            {imageLines(form.images).some(isUrl) && (
               <div className="wide psaImages">
-                {form.images.split("\n").map((line) => line.trim()).filter(isPsaImage).map((url) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <a key={url} href={url} target="_blank" rel="noreferrer"><img src={url} alt="PSAの写真（鑑定番号などをぼかしたもの）" /></a>
+                {imageLines(form.images).filter(isUrl).map((url, index) => (
+                  <figure key={url} className="imageThumb">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={`${index + 1}枚目の写真`} /></a>
+                    <figcaption>
+                      {index === 0 ? "代表" : <button type="button" className="linkButton" onClick={() => firstImage(url)}>代表にする</button>}
+                      <button type="button" className="linkButton" onClick={() => removeImage(url)}>外す</button>
+                    </figcaption>
+                  </figure>
                 ))}
-                <span className="subtitle">鑑定番号・バーコード・QRコードが隠れているか確かめてください。ずれていたら写真の欄から外して、自分で撮った写真を入れてください。</span>
+                {imageLines(form.images).some(isPsaImage) && (
+                  <span className="subtitle">PSAの写真は、鑑定番号・バーコード・QRコードが隠れているか確かめてください。ずれていたら「外す」で外して、自分で撮った写真を追加してください。</span>
+                )}
               </div>
             )}
             {!isPsa && input("title_ja", "日本語の商品名を直す（空なら自動）", { maxLength: 85 })}

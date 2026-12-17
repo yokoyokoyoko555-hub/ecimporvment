@@ -29,5 +29,6 @@ export function safeNextPath(value: string | null | undefined) {
 const PUBLIC_PATHS = new Set(["/login", "/api/health", "/api/auth/login", "/api/auth/setup"]);
 /** ログインしていなくても開けるのは、ここに書いたものだけ */
 // ぼかしたあとの PSA の写真は、Shopify が取りにくるのでログインなしで開ける（推測できない URL）
-const PUBLIC_PATTERNS = [/^\/api\/psa-images\/[0-9a-f]{32}\.jpg$/];
+// 未開封品などの写真（product_images）も同じ
+const PUBLIC_PATTERNS = [/^\/api\/psa-images\/[0-9a-f]{32}\.jpg$/, /^\/api\/product-images\/[0-9a-f]{32}\.jpg$/];
 export const isPublicPath = (pathname: string) => PUBLIC_PATHS.has(pathname) || PUBLIC_PATTERNS.some((pattern) => pattern.test(pathname));

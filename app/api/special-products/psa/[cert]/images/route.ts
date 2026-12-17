@@ -4,6 +4,7 @@ import { query } from "@/lib/db";
 import { lookupPsaImages, PsaError } from "@/lib/psa";
 import { maskPsaImage } from "@/lib/psa-image";
 import { fail } from "@/lib/special-products-db";
+import { publicOrigin } from "@/lib/public-origin";
 
 // PSA の写真を取り、鑑定番号・バーコード・QR をぼかして保存し、公開の URL を返す
 export async function POST(request: Request, context: { params: Promise<{ cert: string }> }) {
@@ -36,11 +37,4 @@ export async function POST(request: Request, context: { params: Promise<{ cert: 
     console.error(error);
     return fail("PSAの写真を取り込めませんでした", 500);
   }
-}
-
-/** Railway の前の仕組みを通ってくるので、お客さんから見えるアドレスは x-forwarded-* で見る */
-function publicOrigin(request: Request) {
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
-  const proto = request.headers.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${proto.split(",")[0]}://${host.split(",")[0]}`;
 }

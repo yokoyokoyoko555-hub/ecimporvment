@@ -1,0 +1,110 @@
+// ワンピースカードの公式サイトの商品一覧（https://www.onepiece-cardgame.com/products/）から、
+// 未開封品（ブースター・デッキなど）の名前・発売日・希望小売価格・写真を探す。
+//
+// 一覧の 1 件: <li class="linkListColBox"><a href="商品ページ">… data-src="パックの写真" … <h4 class="linkListColTitle">名前【OP-07】</h4>
+//              … datetime="2024-02-24" … <span class="data">220円(税込)</span>
+// 新しい弾の商品ページには「…のBOX画像」の写真もある（古い弾にはない）。
+
+export const OFFICIAL_ORIGIN = "https://www.onepiece-cardgame.com";
+const LIST_URL = `${OFFICIAL_ORIGIN}/products/`;
+const MAX_PAGES = 40;
+const CACHE_MS = 6 * 60 * 60 * 1000;
+const HEADERS = { "User-Agent": "Mozilla/5.0 (compatible; CardFlow)" };
+
+export type OfficialProduct = {
+  code: string; // 【】の中（例: OP-07）
+  title: string; // 一覧の名前（例: ブースターパック 500年後の未来【OP-07】）
+  name: string; // 【】と種類の言葉を外した名前（例: 500年後の未来）
+  url: string;
+  thumbnail: string | null; // パックの写真（一覧のもの）
+  releaseDate: string | null; // 2024-02-24
+  msrp: string | null; // 220円(税込)
+};
+
+/** 比べるための弾のコード（OP-07 / op07 / OP07 → OP07） */
+export const codeKey = (value: string) => value.normalize("NFKC").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+const decode = (text: string) =>
+  text.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").trim();
+// 写真の URL の後ろの「?_=…」（キャッシュよけ）は外す。同じ写真を二重に数えないため
+const absolute = (url: string, base = LIST_URL) => {
+  const resolved = new URL(decode(url), base);
+  resolved.searchParams.delete("_");
+  return resolved.toString();
+};
+
+const KIND_WORDS = /^(?:ブースターパック|エクストラブースター|プレミアムブースター|スタートデッキEX|スタートデッキ|アルティメットデッキ|ファミリーデッキセット)\s*/;
+
+/** 一覧のページから商品を読む。あわせて全部で何ページあるか */
+export function parseProductList(html: string): { products: OfficialProduct[]; lastPage: number } {
+  const products: OfficialProduct[] = [];
+  for (const block of html.split(/<li class="linkListColBox"/).slice(1)) {
+    const href = block.match(/<a href="([^"]+)"/)?.[1];
+    const title = block.match(/<h4 class="linkListColTitle">([\s\S]*?)<\/h4>/)?.[1];
+    if (!href || !title) continue;
+    const cleanTitle = decode(title.replace(/<[^>]+>/g, ""));
+    const code = cleanTitle.match(/【([^】]+)】\s*$/)?.[1]?.trim() ?? "";
+    const image = block.match(/data-src="([^"]+)"/)?.[1] ?? block.match(/<img[^>]+src="([^"]+)"/)?.[1];
+    products.push({
+      code,
+      title: cleanTitle,
+      name: cleanTitle.replace(/【[^】]*】\s*$/, "").replace(KIND_WORDS, "").trim(),
+      url: absolute(href),
+      thumbnail: image && !image.includes("img_thumbnail_sq") ? absolute(image) : null,
+      releaseDate: block.match(/datetime="(\d{4}-\d{2}-\d{2})"/)?.[1] ?? null,
+      msrp: decode(block.match(/class="linkListColPrice">[\s\S]*?<span class="data">([^<]+)<\/span>/)?.[1] ?? "") || null,
+    });
+  }
+  const pages = [...html.matchAll(/[?&](?:amp;)?page=(\d+)/g)].map((match) => Number(match[1]));
+  return { products, lastPage: Math.min(Math.max(1, ...pages), MAX_PAGES) };
+}
+
+/** 商品ページの写真。BOX の写真を先に（新しい弾だけ）、次にパックの写真 */
+export function parseProductImages(html: string, pageUrl: string): string[] {
+  const found: { url: string; rank: number }[] = [];
+  for (const tag of html.match(/<img[^>]+>/g) ?? []) {
+    const alt = tag.match(/alt="([^"]*)"/)?.[1] ?? "";
+    const src = tag.match(/data-src="([^"]+)"/)?.[1] ?? tag.match(/\ssrc="([^"]+)"/)?.[1];
+    if (!src) continue;
+    const rank = /BOX画像/.test(alt) ? 0 : /パック画像|デッキ画像|商品画像/.test(alt) && /img_item/.test(src) ? 1 : -1;
+    if (rank >= 0) found.push({ url: absolute(src, pageUrl), rank });
+  }
+  const urls = found.sort((a, b) => a.rank - b.rank).map((item) => item.url);
+  return [...new Set(urls)];
+}
+
+let cache: { at: number; products: OfficialProduct[] } | null = null;
+
+async function fetchText(url: string) {
+  const response = await fetch(url, { headers: HEADERS, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error(`公式サイトを開けませんでした（${response.status}）`);
+  return response.text();
+}
+
+/** 公式サイトの商品一覧を全部読む（6時間覚えておく） */
+export async function officialProducts(): Promise<OfficialProduct[]> {
+  if (cache && Date.now() - cache.at < CACHE_MS) return cache.products;
+  const first = parseProductList(await fetchText(`${LIST_URL}?subcategory=all&page=1`));
+  const rest = await Promise.all(
+    Array.from({ length: first.lastPage - 1 }, (_, index) => fetchText(`${LIST_URL}?subcategory=all&page=${index + 2}`).then((html) => parseProductList(html).products)),
+  );
+  const products = [...first.products, ...rest.flat()];
+  cache = { at: Date.now(), products };
+  return products;
+}
+
+/** 弾のコードに合う商品（例: OP-07）。写真は BOX・パックの順 */
+export async function findOfficialProduct(setCode: string): Promise<(OfficialProduct & { images: string[] }) | null> {
+  const key = codeKey(setCode);
+  if (!key) return null;
+  const product = (await officialProducts()).find((item) => item.code && codeKey(item.code) === key);
+  if (!product) return null;
+  let images: string[] = [];
+  try {
+    images = parseProductImages(await fetchText(product.url), product.url);
+  } catch {
+    // 商品ページが開けなくても、一覧の写真は使える
+  }
+  if (product.thumbnail && !images.includes(product.thumbnail)) images.push(product.thumbnail);
+  return { ...product, images };
+}
