@@ -1,0 +1,19 @@
+.addCardBasics {
+  grid-template-columns: 1fr 2fr 1fr 1fr;
+}
+
+.addCardsFooter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.addCardsFooter span {
+  flex: 1;
+  color: var(--muted, #667);
+}
+
+.productActions .button.secondary {
+  margin-left: auto;
+}

@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { pool } from "@/lib/db";
-import { insertManualCards, manualCardSchema, productCountOf, titleKeyOfSourceType, type ManualTemplateRow } from "@/lib/manual-cards";
-import { ochanokoCategoryName, ochanokoSubcategoryName } from "@/lib/catalog-category";
+import { importDefaults, insertManualCards, manualCardSchema, productCountOf, titleKeyOfSourceType, type ManualTemplateRow } from "@/lib/manual-cards";
 
 // 取込の画面の「カードを追加」: 取込元にないカード（ティアワンメディアにないパラレルなど）を、この取込に手で足す
 const schema = z.object({
@@ -38,18 +37,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const template = templateResult.rows[0];
     if (!template) throw new Error("この取込のタイトルの商品名テンプレートが見つかりません");
 
-    // カテゴリとサブカテゴリは、この取込のほかの商品で一番多いものに合わせる
-    const usual = await client.query<{ category: string | null; subcategory: string | null }>(
-      `SELECT p.category,p.subcategory FROM products p JOIN cards c ON c.id=p.card_id
-      WHERE c.import_batch_id=$1 AND p.product_code NOT LIKE '%dmg'
-      GROUP BY p.category,p.subcategory ORDER BY count(*) DESC LIMIT 1`,
-      [id],
-    );
-    const defaultCategory =
-      usual.rows[0]?.category ||
-      (batch.source_type.startsWith("manual:") ? template.display_name : ochanokoCategoryName(batch.source_type, batch.source_type));
-    const defaultSubcategory =
-      usual.rows[0]?.subcategory ?? (batch.source_type === "onepiece" ? "" : ochanokoSubcategoryName(batch.set_name));
+    const defaults = await importDefaults(client, { id, ...batch }, template.display_name);
+    const defaultCategory = defaults.category;
+    const defaultSubcategory = defaults.subcategory;
 
     await insertManualCards(client, {
       batchId: id,

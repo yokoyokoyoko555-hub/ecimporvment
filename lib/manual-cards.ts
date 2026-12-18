@@ -3,6 +3,39 @@ import { z } from "zod";
 import { renderProductName } from "@/lib/product-name";
 import { resolveProductCode } from "@/lib/product-code";
 import { onePieceDefaultSalePrice } from "@/lib/onepiece-price";
+import { ochanokoCategoryName, ochanokoSubcategoryName } from "@/lib/catalog-category";
+import { OCHANOKO_GROUP_OPTIONS, withDefaultDamagedSaleGroup } from "@/lib/ochanoko-groups";
+
+type Queryable = Pick<PoolClient, "query">;
+
+/** カードを足すときのカテゴリ・サブカテゴリ・部門ID。その取込のほかの商品で一番多いものに合わせる */
+export async function importDefaults(db: Queryable, batch: { id: string; source_type: string; set_name: string }, templateDisplayName: string) {
+  const usual = await db.query<{ category: string | null; subcategory: string | null }>(
+    `SELECT p.category,p.subcategory FROM products p JOIN cards c ON c.id=p.card_id
+    WHERE c.import_batch_id=$1 AND p.product_code NOT LIKE '%dmg'
+    GROUP BY p.category,p.subcategory ORDER BY count(*) DESC LIMIT 1`,
+    [batch.id],
+  );
+  const department = await db.query<{ department_id: string }>(
+    `SELECT p.department_id FROM products p JOIN cards c ON c.id=p.card_id
+    WHERE c.import_batch_id=$1 AND coalesce(p.department_id,'')<>''
+    GROUP BY p.department_id ORDER BY count(*) DESC LIMIT 1`,
+    [batch.id],
+  );
+  return {
+    departmentId: department.rows[0]?.department_id || "",
+    category:
+      usual.rows[0]?.category ||
+      (batch.source_type.startsWith("manual:") ? templateDisplayName : ochanokoCategoryName(batch.source_type, batch.source_type)),
+    subcategory: usual.rows[0]?.subcategory ?? (batch.source_type === "onepiece" ? "" : ochanokoSubcategoryName(batch.set_name)),
+  };
+}
+
+/** レアリティがおちゃのこのグループにあれば、それを最初のグループにする（例: リーダーパラレル） */
+export function suggestedGroup(rarity: string | null | undefined) {
+  const value = (rarity || "").trim();
+  return (OCHANOKO_GROUP_OPTIONS as readonly string[]).includes(value) ? value : "";
+}
 
 // 手動でカードを登録する（「カードを手動登録」の新しい取込と、取込の画面の「カードを追加」で同じ決まりを使う）
 
@@ -33,6 +66,8 @@ export const manualCardSchema = z.object({
   departmentId: z.string().trim().max(50).nullable().optional(),
   category: z.string().trim().max(200).nullable().optional(),
   subcategory: z.string().trim().max(200).nullable().optional(),
+  groupName: z.string().trim().max(500).nullable().optional(),
+  exportEnabled: z.boolean().default(true),
 });
 
 export type ManualCard = z.infer<typeof manualCardSchema>;
@@ -151,8 +186,8 @@ export async function insertManualCards(
       card.salePrice ?? (options.titleKey === "onepiece" ? onePieceDefaultSalePrice(card.rarity) : null);
     await client.query(
       `INSERT INTO products(
-      card_id, product_code, product_name, sale_price, cost_price, initial_stock, department_id, category, subcategory, image_file_name)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      card_id, product_code, product_name, sale_price, cost_price, initial_stock, department_id, category, subcategory, image_file_name, group_name, export_enabled)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [
         cardResult.rows[0].id,
         productCode,
@@ -164,6 +199,8 @@ export async function insertManualCards(
         category,
         subcategory,
         card.imageUrl ? `${productCode}.jpg` : null,
+        card.groupName || null,
+        card.exportEnabled,
       ],
     );
     if (!card.createDamaged) continue;
@@ -194,7 +231,7 @@ export async function insertManualCards(
     await client.query(
       `INSERT INTO products(
       card_id, product_code, product_name, sale_price, cost_price, initial_stock, department_id, category, subcategory, group_name, image_file_name)
-      VALUES($1,$2,$3,$4,NULL,NULL,$5,$6,$7,'★SALE★',$8)`,
+      VALUES($1,$2,$3,$4,NULL,NULL,$5,$6,$7,$8,$9)`,
       [
         damagedCard.rows[0].id,
         damagedCode,
@@ -203,6 +240,7 @@ export async function insertManualCards(
         card.departmentId || null,
         category,
         subcategory,
+        withDefaultDamagedSaleGroup(card.groupName),
         card.imageUrl ? `${productCode}.jpg` : null,
       ],
     );

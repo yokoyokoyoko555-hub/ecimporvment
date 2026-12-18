@@ -12,7 +12,7 @@ test("手で足すパラレルは、同じ型番で使っていない番号に�
 test("取込の種類からタイトルを出し、傷ありも数に入れる", () => {
   assert.equal(titleKeyOfSourceType("onepiece"), "onepiece");
   assert.equal(titleKeyOfSourceType("manual:digimon"), "digimon");
-  const card = { cardName: "a", cardNumber: "ST37-001", colors: [], isParallel: true, createDamaged: true, initialStock: null };
+  const card = { cardName: "a", cardNumber: "ST37-001", colors: [], isParallel: true, createDamaged: true, initialStock: null, exportEnabled: true };
   assert.equal(productCountOf([card, { ...card, createDamaged: false }]), 3);
 });
 
