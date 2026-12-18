@@ -5,6 +5,7 @@
 //              … datetime="2024-02-24" … <span class="data">220円(税込)</span>
 // 新しい弾の商品ページには「…のBOX画像」の写真もある（古い弾にはない）。
 
+import { setNameFromOfficialTitle } from "./onepiece-sets";
 export const OFFICIAL_ORIGIN = "https://www.onepiece-cardgame.com";
 const LIST_URL = `${OFFICIAL_ORIGIN}/products/`;
 const MAX_PAGES = 40;
@@ -116,6 +117,24 @@ export async function findOfficialProduct(setCode: string) {
   if (!key) return null;
   const product = (await officialProducts()).find((item) => item.code && codeKey(item.code) === key);
   return product ? withImages(product) : null;
+}
+
+/** 弾のコード（OP-19 など）→ 公式サイトの商品名から取った日本語の名前。読めなければ空（サブカテゴリは弾のコードだけになる） */
+export async function officialSetNames(codes: string[]): Promise<Record<string, string>> {
+  const wanted = new Set(codes.map(codeKey).filter(Boolean));
+  if (!wanted.size) return {};
+  try {
+    const out: Record<string, string> = {};
+    for (const product of await officialProducts()) {
+      if (!product.code || !wanted.has(codeKey(product.code))) continue;
+      const name = setNameFromOfficialTitle(product.title);
+      if (name) out[codeKey(product.code)] ??= name;
+    }
+    return out;
+  } catch (error) {
+    console.error("公式サイトから弾の名前を読めませんでした", error);
+    return {};
+  }
 }
 
 /** 公式サイトの商品ページの URL か（貼り付けた URL。https://www.onepiece-cardgame.com/products/… だけ） */

@@ -62,3 +62,13 @@ export const ONEPIECE_SETS: Record<string, readonly [string, string]> = {
   "ST-35": ["赤黒 サボ", "Red/Black Sabo"],
   "ST-36": ["黄 ユースタス・キッド", "Yellow Eustass\"Captain\"Kid"],
 };
+
+// 公式サイトの商品名（「スタートデッキ 砂漠の王女と海賊たち【ST-37】」）から、弾の日本語の名前を取る（2026-12-18）。
+// 上の一覧にない新しい弾のサブカテゴリに使う。英語の名前は海外の公式に出てから上の一覧に足す
+const SERIES_WORDS = /^(?:ブースターパック|エクストラブースター|プレミアムブースター|スタートデッキEX|スタートデッキ|アルティメットデッキ)\s*/;
+
+export function setNameFromOfficialTitle(title: string): string | null {
+  const match = /^(.*?)\s*【[^】]+】/.exec(title.trim());
+  const name = match?.[1].replace(SERIES_WORDS, "").trim();
+  return name || null;
+}

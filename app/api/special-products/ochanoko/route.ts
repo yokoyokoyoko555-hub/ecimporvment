@@ -4,7 +4,9 @@ import { z } from "zod";
 import { csvLine, ochanokoHeaders } from "@/lib/csv";
 import { pool, query } from "@/lib/db";
 import { toJpeg } from "@/lib/product-images";
-import { ochanokoCategory, ochanokoImageNames, toOchanokoValues } from "@/lib/special-products";
+import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
+import { officialSetNames } from "@/lib/onepiece-products";
+import { ochanokoCategory, ochanokoImageNames, subcategorySetCode, toOchanokoValues } from "@/lib/special-products";
 import { fail, listSpecialProducts } from "@/lib/special-products-db";
 
 // PSA・未開封品のおちゃのこ用（任意）。part=csv で商品CSV、part=images で画像管理に入れる写真のZIP。
@@ -42,8 +44,12 @@ export async function POST(request: Request) {
 
   if (part === "csv") {
     const headers = ochanokoHeaders();
+    // 一覧にない新しい弾は、公式サイトの商品名から日本語の名前を取る
+    const missing = products.filter((product) => product.game === "ワンピースカード")
+      .map(subcategorySetCode).filter((code) => code && !ONEPIECE_SETS[code]);
+    const officialNames = await officialSetNames(missing);
     const rows = products.map((product) => {
-      const values = toOchanokoValues(product);
+      const values = toOchanokoValues(product, officialNames);
       return csvLine(headers.map((header) => values[header] ?? ""));
     });
     return new NextResponse(Buffer.from(`﻿${[csvLine(headers), ...rows].join("\r\n")}\r\n`, "utf8"), {

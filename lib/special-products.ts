@@ -201,11 +201,20 @@ export const OCHANOKO_CATEGORIES = { psa: "PSA鑑定品", box: "未開封BOX", c
 export const ochanokoCategory = (value: Pick<SpecialInput, "kind" | "box_type">) =>
   value.kind === "psa" ? OCHANOKO_CATEGORIES.psa : value.box_type ? OCHANOKO_CATEGORIES[value.box_type] : "";
 
-/** おちゃのこのサブカテゴリ。ワンピースは「新たなる皇帝 OP-09」、わからない弾は弾のコード、弾がなければゲームの名前 */
-export function ochanokoSubcategory(value: Pick<SpecialInput, "kind" | "game" | "set_code" | "card_number">) {
+/** サブカテゴリに使う弾のコード（PSA は型番から。OP09-119 → OP-09）。弾がなければ空 */
+export function subcategorySetCode(value: Pick<SpecialInput, "kind" | "set_code" | "card_number">) {
   const code = value.kind === "psa" ? normalizeSetCode(value.card_number.replace(/^([A-Z]+\d{1,2})-.*$/i, "$1")) : normalizeSetCode(value.set_code);
-  if (!/^[A-Z]+-\d{2}$/.test(code)) return value.game;
-  const name = value.game === "ワンピースカード" ? ONEPIECE_SETS[code]?.[0] : undefined;
+  return /^[A-Z]+-\d{2}$/.test(code) ? code : "";
+}
+
+/**
+ * おちゃのこのサブカテゴリ。ワンピースは「新たなる皇帝 OP-09」、わからない弾は弾のコード、弾がなければゲームの名前。
+ * 一覧（onepiece-sets.ts）にない新しい弾は、公式サイトから取った名前（officialNames。キーは OP19 の形）を使う
+ */
+export function ochanokoSubcategory(value: Pick<SpecialInput, "kind" | "game" | "set_code" | "card_number">, officialNames: Record<string, string> = {}) {
+  const code = subcategorySetCode(value);
+  if (!code) return value.game;
+  const name = value.game === "ワンピースカード" ? ONEPIECE_SETS[code]?.[0] ?? officialNames[code.replace("-", "")] : undefined;
   return name ? `${normalizeWord(name)} ${code}` : code;
 }
 
@@ -224,14 +233,14 @@ export function ochanokoImageNames(value: Pick<SpecialProduct, "id" | "kind" | "
 }
 
 /** おちゃのこの商品CSVの値（列の名前 → 値）。新しい商品として入れる（商品番号は空） */
-export function toOchanokoValues(value: SpecialProduct): Record<string, string | number> {
+export function toOchanokoValues(value: SpecialProduct, officialNames: Record<string, string> = {}): Record<string, string | number> {
   const title = japaneseTitle(value);
   const names = ochanokoImageNames(value).map((image) => image.name);
   return {
     "商品名": title,
     "型番/品番": value.code,
     "カテゴリ": ochanokoCategory(value),
-    "サブカテゴリ": ochanokoSubcategory(value),
+    "サブカテゴリ": ochanokoSubcategory(value, officialNames),
     "販売価格": value.price,
     "ポイント発行除外": 1,
     "在庫数": value.quantity,

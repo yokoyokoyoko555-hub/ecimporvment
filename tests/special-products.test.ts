@@ -118,3 +118,17 @@ test("おちゃのこ用（任意）: カテゴリ・サブカテゴリ・写真
   assert.equal(ochanokoSubcategory({ kind: "box", game: "ポケモンカード", set_code: "", card_number: "" }), "ポケモンカード");
   assert.equal(ochanokoSubcategory({ kind: "psa", game: "ワンピースカード", set_code: "", card_number: "EB04-001" }).endsWith("EB-04"), true);
 });
+
+test("サブカテゴリ: 一覧にない新しい弾は、公式サイトの商品名から取った名前を使う。取れなければ弾のコード", async () => {
+  const { setNameFromOfficialTitle } = await import("../lib/onepiece-sets");
+  const { ochanokoSubcategory } = await import("../lib/special-products");
+  assert.equal(setNameFromOfficialTitle("スタートデッキ 砂漠の王女と海賊たち【ST-37】"), "砂漠の王女と海賊たち");
+  assert.equal(setNameFromOfficialTitle("ブースターパック 神の支配【OP-18】"), "神の支配");
+  assert.equal(setNameFromOfficialTitle("スタートデッキEX ルフィ&エース【ST-30】"), "ルフィ&エース");
+  assert.equal(setNameFromOfficialTitle("名前だけ"), null);
+  const box = { kind: "box" as const, game: "ワンピースカード", set_code: "OP-19", card_number: "" };
+  assert.equal(ochanokoSubcategory(box, { OP19: "新しい弾" }), "新しい弾 OP-19");
+  assert.equal(ochanokoSubcategory(box), "OP-19");
+  assert.equal(ochanokoSubcategory({ ...box, kind: "psa" as const, set_code: "", card_number: "ST37-006" }, { ST37: "砂漠の王女と海賊たち" }), "砂漠の王女と海賊たち ST-37");
+  assert.equal(ochanokoSubcategory({ ...box, set_code: "OP-18" }, { OP18: "公式の名前" }), "神の支配 OP-18");
+});
