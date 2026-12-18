@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sendJson } from "@/lib/post-json";
 import { buildCustomsCsv, buildShopifyCsv, DEFAULT_SHOPIFY_SETTINGS } from "@/lib/shopify-csv";
 import {
-  BOX_TYPES, type BoxType, GAMES, japaneseTitle, LANGUAGES, lookupNames, normalizeCardNumber, normalizeSetCode, readImages, suggestCode,
+  BOX_TYPES, type BoxType, GAMES, japaneseTitle, LANGUAGES, lookupNames, normalizeCardNumber, normalizeSetCode, notCards, readImages, suggestCode,
   specialProductSchema, toShopifyItem, type SpecialInput, type SpecialProduct,
 } from "@/lib/special-products";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
@@ -20,7 +20,7 @@ type Form = Omit<SpecialInput, "price" | "overseas_price" | "cost" | "quantity" 
 const emptyForm = (kind: "psa" | "box", boxType: BoxType | "" = kind === "box" ? "box" : ""): Form => ({
   kind, code: "", game: "ワンピースカード", language: "ja", name: "", name_en: "", set_code: "", card_number: "", features: "",
   cert_number: "", grade: "", box_type: boxType, shrink: true, title_ja: "", title_en: "",
-  price: "", overseas_price: "", cost: "", quantity: "1", weight: "", images: "",
+  price: "", overseas_price: "", cost: "", quantity: "1", weight: "", images: "", hs_code: "",
 });
 
 const toForm = (product: SpecialProduct): Form => ({
@@ -485,7 +485,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             {input("price", "販売価格（円、必須）", { inputMode: "numeric" })}
             {input("cost", "原価（円）", { inputMode: "numeric" })}
             {!isPsa && input("quantity", "数", { inputMode: "numeric" })}
-            {!isPsa && input("weight", `重さ（g、梱包込み。空なら${settings.wBox}）`, { inputMode: "numeric" })}
+            {!isPsa && input("weight", `重さ（g、梱包込み。空なら${notCards(form) ? settings.wOther : settings.wBox}）`, { inputMode: "numeric" })}
+            {notCards(form) && input("hs_code", "HSコード（海外に出すときは必須。税関に出す品目の番号）", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ・ファイル（プラスチック） 3926.90", inputMode: "decimal" })}
             {!isPsa && (
               <label className="shopifyCheck">
                 <input name="shrink" type="checkbox" checked={form.shrink} onChange={(event) => set({ shrink: event.target.checked })} />

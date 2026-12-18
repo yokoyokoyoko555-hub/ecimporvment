@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseCsvRows } from "../lib/legacy-csv";
-import { buildCustomsCsv, buildShopifyCsv, DEFAULT_SHOPIFY_SETTINGS } from "../lib/shopify-csv";
+import { buildCustomsCsv, buildShopifyCsv, customsFor, DEFAULT_SHOPIFY_SETTINGS } from "../lib/shopify-csv";
 import {
   japaneseTitle, lookupNames, normalizeSetCode, ochanokoImageNames, ochanokoSubcategory, readImages, specialProductSchema, suggestCode,
   toOchanokoValues, toShopifyItem, toSmaregiRow,
@@ -61,6 +61,20 @@ test("BOXの商品名と、シュリンク・言語の違い", () => {
   assert.equal(japaneseTitle(file), "9ポケットファイル【OP-18】");
   assert.equal(item(file).title, "9-Pocket Binder OP-18 - Japanese One Piece Card Game");
   assert.equal(suggestCode({ ...file, box_type: "other" }), "ETC-OP18");
+});
+
+test("ファイル・その他はカードの HS コードを付けず、商品ごとに入れた HS コードを使う。なければ Shopify に出さない", () => {
+  const file = box({ code: "FILE-OP18", box_type: "file", name: "9ポケットファイル", name_en: "9-Pocket Binder" });
+  const blank = item(file);
+  assert.deepEqual([blank.kind, blank.include, blank.canInclude], ["other", false, false]);
+  assert.match(blank.skip, /HSコード/);
+  assert.equal(customsFor(blank, DEFAULT_SHOPIFY_SETTINGS).hsCode, "");
+  const withHs = item(box({ code: "ETC-OP18", box_type: "other", name: "スリーブ", hs_code: "3926.90" }));
+  assert.deepEqual([withHs.kind, withHs.include, customsFor(withHs, DEFAULT_SHOPIFY_SETTINGS).hsCode], ["other", true, "3926.90"]);
+  assert.equal(withHs.weight, DEFAULT_SHOPIFY_SETTINGS.wOther);
+  // BOX・カートンは今までどおりカードの 9504.40
+  assert.equal(customsFor(item(box()), DEFAULT_SHOPIFY_SETTINGS).hsCode, "9504.40");
+  assert.throws(() => box({ box_type: "other", hs_code: "39-26" }), /HSコード/);
 });
 
 test("海外の価格を決めたら上乗せせず、在庫の設定にも左右されない", () => {

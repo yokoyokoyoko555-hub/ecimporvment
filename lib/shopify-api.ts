@@ -83,16 +83,27 @@ export function toProductSetInput(item: ShopifyItem, settings: ShopifySettings, 
 
 type UserErrors = { userErrors: { field?: string[]; message: string }[] };
 
+type SkuNode = { sku: string | null; product: { id: string; handle: string } };
+
+/**
+ * 検索で見つかった中から、SKU が完全に同じ商品だけを返す（大文字・小文字は区別しない）。
+ * Shopify の検索は「-」などで区切って探すので、OP01001-01 で OP01001-01dmg が見つかることがある
+ */
+export function sameSku(nodes: SkuNode[], code: string) {
+  const want = code.trim().toLowerCase();
+  return nodes.find((node) => (node.sku || "").trim().toLowerCase() === want)?.product;
+}
+
 /**
  * 商品を1つ Shopify に作り、オンラインストアに出す。同じ SKU の商品がもうあれば作らない（二重にしない）。
  * 結果: created（作った）/ exists（もうあった）。オンラインストアに出せなかったときは published: false と理由
  */
 export async function registerShopifyProduct(item: ShopifyItem, settings: ShopifySettings, request: typeof fetch = fetch) {
-  const found = await shopifyGraphql<{ productVariants: { nodes: { product: { id: string; handle: string } }[] } }>(
-    "query($q:String!){productVariants(first:1,query:$q){nodes{product{id handle}}}}",
+  const found = await shopifyGraphql<{ productVariants: { nodes: SkuNode[] } }>(
+    "query($q:String!){productVariants(first:10,query:$q){nodes{sku product{id handle}}}}",
     { q: `sku:"${item.code.replace(/"/g, "")}"` }, request,
   );
-  const existing = found.productVariants.nodes[0]?.product;
+  const existing = sameSku(found.productVariants.nodes, item.code);
   if (existing) return { result: "exists" as const, id: existing.id, handle: existing.handle, published: true, note: "" };
 
   const created = await shopifyGraphql<{ productSet: UserErrors & { product: { id: string; handle: string } | null } }>(

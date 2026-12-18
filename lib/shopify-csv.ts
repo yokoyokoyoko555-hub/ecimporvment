@@ -96,6 +96,7 @@ export type ShopifyItem = {
   skip: string;
   include: boolean;
   canInclude: boolean;
+  hsCode?: string; // 商品ごとに決めた HS コード（未開封のファイル・その他）。なければ種類で決める
 };
 
 export const normalizeWord = (value: unknown) =>
@@ -495,9 +496,9 @@ export function normalizeHsCode(value: string) {
 }
 
 /** 税関の項目（HSコード・原産国）。カード以外（スリーブなど）は番号が違い、日本語版以外は作られた国が違うことがあるので空 */
-export function customsFor(item: Pick<ShopifyItem, "kind" | "language">, settings: ShopifySettings) {
+export function customsFor(item: Pick<ShopifyItem, "kind" | "language" | "hsCode">, settings: ShopifySettings) {
   return {
-    hsCode: item.kind === "other" ? "" : settings.hsCode,
+    hsCode: item.hsCode ?? (item.kind === "other" ? "" : settings.hsCode),
     origin: item.kind !== "other" && item.language === "Japanese" ? settings.origin : "",
   };
 }

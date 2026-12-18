@@ -50,6 +50,8 @@ export const specialProductSchema = z
     cost: yen.nonnegative().nullable(),
     quantity: z.number().int().min(0).max(9999),
     weight: z.number().int().positive().max(100_000).nullable(),
+    // ファイル・その他だけ使う（BOX・カートン・PSA はカードの 9504.40）
+    hs_code: z.string().trim().regex(/^(\d{4}(\.\d{2}){0,2})?$/, "HSコードは 3926.90 のように、数字4桁（と .2桁）で入れてください").default(""),
     images: z.array(z.url({ protocol: /^https$/, error: "写真は、おちゃのこの画像のファイル名（例: psa-1.jpg）か https:// で始まるURLを1行に1つ入れてください" }).max(1000).refine((url) => !/\.ocnk\.net\/admin\//.test(url), "おちゃのこの管理画面のURLは使えません。画像のファイル名を入れてください")).max(20),
   })
   .superRefine((value, context) => {
@@ -171,17 +173,30 @@ export function toShopifyItem(value: SpecialProduct, settings: ShopifySettings, 
     words,
     {
       [value.code.toLowerCase()]: {
-        kind: value.kind,
+        // ファイル・その他はカードではないので、種類を「その他」にする（HS コードは下で1つずつ入れたものを使う）
+        kind: notCards(value) ? "other" : value.kind,
         title: value.title_en || (value.kind === "box" ? boxTitle(value) : undefined),
         confirmed: ["鑑定番号と現物の写真を確認"],
       },
     },
   );
+  if (notCards(value)) {
+    item.hsCode = value.hs_code;
+    if (!value.hs_code) {
+      item.include = false;
+      item.canInclude = false;
+      item.skip = "HSコードがない（ファイル・その他は、商品ごとに入れてください）";
+    }
+  }
   // Shopify の URL（handle）に鑑定番号を出さないように、PSA は登録の番号で作る
   if (value.kind === "psa") item.handle = ["psa", value.card_number, value.grade && `${value.grade}`, value.id]
     .map((part) => String(part).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")).filter(Boolean).join("-");
   return item;
 }
+
+/** カードではない未開封品（ファイル・その他）。HS コードは商品ごとに入れる */
+export const notCards = (value: Pick<SpecialInput, "kind" | "box_type">) =>
+  value.kind === "box" && (value.box_type === "file" || value.box_type === "other");
 
 // CP932 にない形の記号を、同じ見た目のものに置きかえる
 const toSjisText = (value: string) =>

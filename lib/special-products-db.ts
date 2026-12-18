@@ -5,7 +5,7 @@ import type { SpecialInput, SpecialProduct } from "./special-products";
 
 export const COLUMNS = [
   "kind", "code", "game", "language", "name", "name_en", "set_code", "card_number", "features", "cert_number", "grade",
-  "box_type", "shrink", "title_ja", "title_en", "price", "overseas_price", "cost", "quantity", "weight", "images",
+  "box_type", "shrink", "title_ja", "title_en", "price", "overseas_price", "cost", "quantity", "weight", "images", "hs_code",
 ] as const satisfies readonly (keyof SpecialInput)[];
 
 export const valuesOf = (value: SpecialInput) => COLUMNS.map((column) => value[column]);

@@ -30,7 +30,8 @@ export async function POST(request: Request) {
     }
     try {
       const done = await registerShopifyProduct(item, settings);
-      await query("UPDATE special_products SET shopify_exported_at=now() WHERE id=$1", [product.id]);
+      // オンラインストアに出せなかったときは「登録済み」にしない（「未登録だけ」に残して、もう一度押せるようにする）
+      if (done.published) await query("UPDATE special_products SET shopify_exported_at=now() WHERE id=$1", [product.id]);
       results.push({
         id: product.id, code: product.code, ok: true, result: done.result, published: done.published,
         message: done.result === "exists" ? "Shopifyにもうあるので、作りませんでした" : done.published ? "" : `オンラインストアに出せませんでした（${done.note}）`,

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registerShopifyProduct, toProductSetInput } from "../lib/shopify-api";
+import { registerShopifyProduct, sameSku, toProductSetInput } from "../lib/shopify-api";
 import { DEFAULT_SHOPIFY_SETTINGS, pickShopifySettings } from "../lib/shopify-csv";
 import { specialProductSchema, toShopifyItem } from "../lib/special-products";
 
@@ -46,7 +46,7 @@ test("同じSKUの商品がShopifyにあれば作らない。作ったらオン�
     const { query } = JSON.parse(String(init?.body));
     calls.push(query.match(/(productVariants|productSet|publications|publishablePublish)/)?.[1] ?? "?");
     if (query.includes("productVariants"))
-      return new Response(JSON.stringify({ data: { productVariants: { nodes: existing ? [{ product: { id: "gid://p/1", handle: "h" } }] : [] } } }));
+      return new Response(JSON.stringify({ data: { productVariants: { nodes: existing ? [{ sku: psa.code.toUpperCase(), product: { id: "gid://p/1", handle: "h" } }] : [{ sku: `${psa.code}dmg`, product: { id: "gid://p/9", handle: "other" } }] } } }));
     if (query.includes("productSet"))
       return new Response(JSON.stringify({ data: { productSet: { product: { id: "gid://p/2", handle: "h2" }, userErrors: [] } } }));
     if (query.includes("publishablePublish")) return new Response(JSON.stringify({ data: { publishablePublish: { userErrors: [] } } }));
@@ -59,4 +59,14 @@ test("同じSKUの商品がShopifyにあれば作らない。作ったらオン�
   const created = await registerShopifyProduct(psa, DEFAULT_SHOPIFY_SETTINGS, fake(false));
   assert.deepEqual([created.result, created.published], ["created", true]);
   assert.deepEqual(calls, ["productVariants", "productSet", "publications", "publishablePublish"]);
+});
+
+test("SKU は完全に同じものだけを「もうある」とする（OP01001-01 と OP01001-01dmg を間違えない）", () => {
+  const nodes = [
+    { sku: "OP01001-01dmg", product: { id: "gid://p/1", handle: "a" } },
+    { sku: "op01001-01", product: { id: "gid://p/2", handle: "b" } },
+  ];
+  assert.equal(sameSku(nodes, "OP01001-01")?.id, "gid://p/2");
+  assert.equal(sameSku(nodes.slice(0, 1), "OP01001-01"), undefined);
+  assert.equal(sameSku([{ sku: null, product: { id: "x", handle: "x" } }], "BOX-OP18"), undefined);
 });
