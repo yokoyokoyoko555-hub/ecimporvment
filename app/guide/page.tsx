@@ -28,8 +28,7 @@ const flows: Flow[] = [
       { place: "Shopify", title: "メニューと並び順", text: "新しい弾のときだけ、Shopify の左のメニューと一覧の並び順を Claude に頼みます。" },
     ],
     notes: [
-      "作れなかった商品は「海外EC（Shopify）」で直して CSV で Shopify に入れ、admin の「Shopify 連携」のボタンを押します。",
-      "admin の自動で作る仕組み（PR #49）が入るまでは、「海外EC（Shopify）」でおちゃのこの CSV を変換し、Shopify 用 CSV と税関用 CSV を取り込んでから、admin の「Shopify 連携」のボタンを押します。",
+      "作れなかった商品は「海外EC（Shopify）」で直して「Shopifyに登録」を押し、admin の「Shopify 連携」のボタンを押します。",
     ],
   },
   {

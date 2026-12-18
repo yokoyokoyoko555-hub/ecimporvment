@@ -1,6 +1,7 @@
 import { pool } from "@/lib/db";
 import type { Edit, Kind } from "@/lib/shopify-csv";
 import { ShopifyConverter } from "./shopify-converter";
+import { shopifyReady } from "@/lib/shopify-api";
 import "./shopify.css";
 
 export const dynamic = "force-dynamic";
@@ -24,11 +25,11 @@ export default async function Page() {
           <div className="eyebrow">Shopify</div>
           <h1>海外EC（Shopify）</h1>
           <p className="subtitle">
-            おちゃのこの商品CSVを、Shopifyに取り込める英語の商品CSVに変換します。
+            おちゃのこの商品CSVを英語の商品にして、Shopifyに登録します（CSVにして書き出すこともできます）。
           </p>
         </div>
       </header>
-      <ShopifyConverter initialWords={words} initialEdits={edits} />
+      <ShopifyConverter initialWords={words} initialEdits={edits} shopifyReady={shopifyReady()} />
     </>
   );
 }

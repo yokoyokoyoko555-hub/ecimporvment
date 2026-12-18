@@ -80,7 +80,8 @@ function CommitInput({ value, onCommit, ...rest }: {
   );
 }
 
-export function ShopifyConverter({ initialWords, initialEdits }: {
+export function ShopifyConverter({ initialWords, initialEdits, shopifyReady = false }: {
+  shopifyReady?: boolean;
   initialWords: Record<string, string>;
   initialEdits: Record<string, Edit>;
 }) {
@@ -245,6 +246,51 @@ export function ShopifyConverter({ initialWords, initialEdits }: {
     const day = new Date().toLocaleDateString("sv-SE").replace(/-/g, "");
     saveFile(`shopify-products-${day}.csv`, buildShopifyCsv(items, settings));
     setResult(`${included.length.toLocaleString()}商品を書き出しました。`);
+  }
+
+  const [registering, setRegistering] = useState(false);
+
+  // Shopify に直接登録する（CSV の代わり）。書き出す商品を数件ずつ送る。同じ SKU の商品がもうあれば作らない
+  async function registerShopify() {
+    if (registering || !included.length) return;
+    const japanese = included.filter((item) => hasJapanese(item.title)).length;
+    const warned = included.filter((item) => item.warnings.length).length;
+    const notes = [
+      japanese ? `商品名に日本語が残っている商品: ${japanese}件` : "",
+      warned ? `確認が必要な商品: ${warned}件` : "",
+    ].filter(Boolean);
+    if (!confirm(`${notes.join("\n")}${notes.length ? "\n\n" : ""}${included.length.toLocaleString()}商品をShopifyに登録します（Shopifyにもうある商品は飛ばします）。よろしいですか？`)) return;
+    setRegistering(true);
+    const results: { code: string; ok: boolean; result?: string; message: string }[] = [];
+    try {
+      for (let start = 0; start < included.length; start += 5) {
+        setResult(`Shopifyに登録しています（${start}/${included.length}件）…`);
+        const response = await fetch("/api/shopify/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            settings,
+            items: included.slice(start, start + 5).map(({ code, handle, title, description, kind, tags, images, price, weight, qty, language }) =>
+              ({ code, handle, title, description, kind, tags, images, price, weight, qty, language })),
+          }),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(data?.error || "Shopifyに登録できませんでした");
+        results.push(...(data as { results: typeof results }).results);
+      }
+    } catch (error) {
+      results.push({ code: "", ok: false, message: errorText(error) });
+    } finally {
+      const created = results.filter((item) => item.ok && item.result === "created").length;
+      const skipped = results.filter((item) => item.ok && item.result === "exists").length;
+      const problems = results.filter((item) => !item.ok || (item.message && item.result !== "exists"))
+        .map((item) => `${item.code ? `${item.code}: ` : ""}${item.message}`);
+      setResult(
+        `Shopifyに${created}件を登録しました。${skipped ? `もうあった${skipped}件は飛ばしました。` : ""}` +
+        `admin の「Shopify 連携」のボタンを押すと、価格と在庫が admin の数になります。${problems.length ? ` ${problems.slice(0, 20).join(" / ")}` : ""}`,
+      );
+      setRegistering(false);
+    }
   }
 
   function downloadCustoms() {
@@ -457,11 +503,16 @@ export function ShopifyConverter({ initialWords, initialEdits }: {
                 <button type="button" className="button secondary" disabled={currentPage >= pages - 1} onClick={() => setPage(currentPage + 1)}>次へ</button>
               </div>
               <div className="shopifyActions">
-                <button type="button" className="button" disabled={!included.length} onClick={download}>Shopify用CSVを書き出す</button>
+                {shopifyReady && (
+                  <button type="button" className="button" disabled={registering || !included.length} onClick={() => void registerShopify()}>
+                    {registering ? "登録中…" : `Shopifyに登録（${included.length.toLocaleString()}件）`}
+                  </button>
+                )}
+                <button type="button" className={shopifyReady ? "button secondary" : "button"} disabled={!included.length} onClick={download}>Shopify用CSVを書き出す</button>
                 <button type="button" className="button secondary" disabled={!included.length} onClick={downloadCustoms}>税関用CSVを書き出す</button>
                 <span role="status">{result}</span>
               </div>
-              <p className="subtitle">税関用CSV（原産国・HSコード）は、商品を取り込んだあとに、Shopify の「設定 → 税金と関税 → 税関情報」から取り込みます。</p>
+              <p className="subtitle">{shopifyReady ? "「Shopifyに登録」なら、写真・価格・HSコード・原産国まで入ります。登録したあと、admin の「Shopify 連携」のボタンを押してください。CSVで入れたときは、" : ""}税関用CSV（原産国・HSコード）は、商品を取り込んだあとに、Shopify の「設定 → 税金と関税 → 税関情報」から取り込みます。</p>
             </div>
           </section>
         </>
