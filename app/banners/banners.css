@@ -1,0 +1,24 @@
+.bannerMaker{display:grid;gap:20px}
+.bannerControls{display:grid;gap:14px}
+.bannerPatterns{display:flex;flex-wrap:wrap;gap:8px}
+.bannerPattern{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border:1px solid var(--line);border-radius:9px;background:#fff;cursor:pointer;font-weight:700}
+.bannerPattern.picked{border-color:var(--green);background:#e9f5ef;color:var(--green)}
+.bannerPattern input{accent-color:var(--green)}
+.bannerField{display:grid;gap:5px;font-size:13px}
+.bannerField span{color:var(--muted);font-weight:700}
+.bannerField input,.bannerField select{padding:9px 11px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+.bannerUploads{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.bannerTexts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.bannerTexts fieldset{display:grid;gap:10px;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.bannerTexts legend{font-weight:800;padding:0 6px}
+.bannerError{color:#b42318;margin:0;font-weight:700}
+.bannerPicked h3{font-size:14px;margin:0 0 8px}
+.bannerPicked ol{margin:0;padding-left:22px;display:grid;gap:6px}
+.bannerPicked li span{display:inline-block;min-width:260px;margin-right:8px}
+.bannerPicked .button{padding:5px 10px;margin-right:4px}
+.bannerPreviews{display:grid;gap:20px}
+.bannerPreview canvas{width:100%;height:auto;display:block;border-radius:8px;background:#eee}
+.bannerCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
+.bannerCard{display:grid;gap:4px;padding:6px;border:2px solid transparent;border-radius:10px;background:#fff;cursor:pointer;font-size:11px;color:var(--muted)}
+.bannerCard img{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:6px;background:#eee}
+.bannerCard.picked{border-color:var(--green);background:#e9f5ef;color:var(--green);font-weight:700}

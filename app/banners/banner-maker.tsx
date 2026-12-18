@@ -1,0 +1,280 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  BANNER_PATTERNS,
+  BANNER_SIZES,
+  MAX_BANNER_CARDS,
+  bannerFileName,
+  defaultTexts,
+  pickFeaturedCards,
+  releaseBadge,
+  textFieldLabels,
+  type BannerCard,
+  type BannerPattern,
+  type BannerTarget,
+  type BannerTexts,
+} from "@/lib/banner";
+import { drawBanner, type BannerImages } from "@/lib/banner-draw";
+
+type BatchOption = { id: string; label: string; cardCount: number };
+type BatchInfo = { set_name: string; set_code: string | null; source_type: string };
+
+const TARGETS: BannerTarget[] = ["ochanoko", "shopify"];
+const TEXT_KEYS: (keyof BannerTexts)[] = ["game", "title", "code", "badge"];
+
+/** 手元の画像ファイルを読む（同じページの中の画像なので書き出せる） */
+function loadFile(file: File | undefined) {
+  if (!file) return Promise.resolve(null);
+  return loadImage(URL.createObjectURL(file));
+}
+
+// 画像は同じサイトから読む（よそのサイトの画像だと書き出せない）。一度読んだものは使い回す
+const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
+function loadImage(src: string) {
+  if (!imageCache.has(src))
+    imageCache.set(
+      src,
+      new Promise((resolve) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => resolve(null);
+        image.src = src;
+      }),
+    );
+  return imageCache.get(src)!;
+}
+
+export function BannerMaker({ batches, initialBatch }: { batches: BatchOption[]; initialBatch: string }) {
+  const [pattern, setPattern] = useState<BannerPattern>("booster");
+  const [releaseDate, setReleaseDate] = useState("");
+  const [art, setArt] = useState<HTMLImageElement | null>(null);
+  const [pack, setPack] = useState<HTMLImageElement | null>(null);
+  const [batchId, setBatchId] = useState(initialBatch);
+  const [batch, setBatch] = useState<BatchInfo | null>(null);
+  const [cards, setCards] = useState<BannerCard[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [texts, setTexts] = useState<Record<BannerTarget, BannerTexts> | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [images, setImages] = useState<Pick<BannerImages, "cards" | "logo">>({ cards: [], logo: null });
+  const canvases = useRef<Record<BannerTarget, HTMLCanvasElement | null>>({ ochanoko: null, shopify: null });
+
+  useEffect(() => {
+    if (!batchId) return;
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    fetch(`/api/banners/cards?batch=${batchId}`)
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "カードを読めませんでした");
+        return body as { batch: BatchInfo; cards: BannerCard[] };
+      })
+      .then((body) => {
+        if (cancelled) return;
+        setBatch(body.batch);
+        setCards(body.cards);
+        setPicked(pickFeaturedCards(body.cards).map((card) => card.id));
+      })
+      .catch((reason: Error) => !cancelled && setError(reason.message))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [batchId]);
+
+  // 取込か型を変えたら、文字を最初の形に戻す
+  useEffect(() => {
+    if (!batch) return;
+    setTexts({
+      ochanoko: defaultTexts(batch, "ochanoko", pattern, releaseDate),
+      shopify: defaultTexts(batch, "shopify", pattern, releaseDate),
+    });
+    // 発売日は札の文字だけ変える（下の changeDate）ので、ここでは見ない
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batch, pattern]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([Promise.all(picked.map((id) => loadImage(`/api/banners/card-image/${id}`))), loadImage("/api/banners/logo")]).then(
+      ([cardImages, logo]) => {
+        if (cancelled) return;
+        setImages({ cards: cardImages, logo });
+        if (cardImages.some((image) => !image)) setError("写真を読めなかったカードがあります。別のカードを選んでください");
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [picked]);
+
+  useEffect(() => {
+    if (!texts) return;
+    const draw = () => {
+      for (const target of TARGETS) {
+        const canvas = canvases.current[target];
+        if (canvas) drawBanner(canvas, BANNER_SIZES[target], pattern, texts[target], { ...images, art, pack });
+      }
+    };
+    draw();
+    // 字の形（フォント）が後から読み込まれたら描き直す
+    document.fonts?.ready.then(draw);
+  }, [texts, images, pattern, art, pack]);
+
+  const changeDate = (value: string) => {
+    setReleaseDate(value);
+    setTexts((current) =>
+      current
+        ? {
+            ochanoko: { ...current.ochanoko, badge: releaseBadge(value, "ochanoko") },
+            shopify: { ...current.shopify, badge: releaseBadge(value, "shopify") },
+          }
+        : current,
+    );
+  };
+
+  const toggle = (id: string) =>
+    setPicked((current) =>
+      current.includes(id) ? current.filter((value) => value !== id) : current.length >= MAX_BANNER_CARDS ? current : [...current, id],
+    );
+  const move = (id: string, step: number) =>
+    setPicked((current) => {
+      const index = current.indexOf(id);
+      const next = index + step;
+      if (index < 0 || next < 0 || next >= current.length) return current;
+      const copy = [...current];
+      [copy[index], copy[next]] = [copy[next], copy[index]];
+      return copy;
+    });
+  const setText = (target: BannerTarget, key: keyof BannerTexts, value: string) =>
+    setTexts((current) => (current ? { ...current, [target]: { ...current[target], [key]: value } } : current));
+  const download = (target: BannerTarget) => {
+    const canvas = canvases.current[target];
+    if (!canvas || !texts) return;
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return setError("書き出せませんでした");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = bannerFileName(`${batch?.set_code || texts[target].code || ""}_${pattern}`, target);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+      },
+      "image/jpeg",
+      0.92,
+    );
+  };
+
+  const byId = new Map(cards.map((card) => [card.id, card]));
+  return (
+    <div className="bannerMaker">
+      <section className="panel bannerControls">
+        <div className="bannerPatterns" role="radiogroup" aria-label="バナーの型">
+          {(Object.keys(BANNER_PATTERNS) as BannerPattern[]).map((key) => (
+            <label key={key} className={pattern === key ? "bannerPattern picked" : "bannerPattern"}>
+              <input type="radio" name="pattern" checked={pattern === key} onChange={() => setPattern(key)} />
+              {BANNER_PATTERNS[key]}
+            </label>
+          ))}
+        </div>
+        <label className="bannerField">
+          <span>取込（カードの写真を使う弾）</span>
+          <select value={batchId} onChange={(event) => setBatchId(event.target.value)}>
+            {batches.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}（{option.cardCount}枚）
+              </option>
+            ))}
+          </select>
+        </label>
+        {pattern !== "youtube" && (
+          <label className="bannerField">
+            <span>発売日</span>
+            <input type="date" value={releaseDate} onChange={(event) => changeDate(event.target.value)} />
+          </label>
+        )}
+        <div className="bannerUploads">
+          <label className="bannerField">
+            <span>背景の絵（キービジュアル。なくても作れます）</span>
+            <input type="file" accept="image/*" onChange={async (event) => setArt(await loadFile(event.target.files?.[0]))} />
+          </label>
+          {pattern !== "youtube" && (
+            <label className="bannerField">
+              <span>パッケージの画像（右下に置きます）</span>
+              <input type="file" accept="image/*" onChange={async (event) => setPack(await loadFile(event.target.files?.[0]))} />
+            </label>
+          )}
+        </div>
+        {error && <p className="bannerError">{error}</p>}
+        {loading && <p className="subtitle">読み込み中…</p>}
+
+        {texts && (
+          <div className="bannerTexts">
+            {TARGETS.map((target) => (
+              <fieldset key={target}>
+                <legend>{target === "ochanoko" ? "おちゃのこ（日本語）" : "Shopify（英語）"}</legend>
+                {TEXT_KEYS.map((key) => (
+                  <label key={key} className="bannerField">
+                    <span>{textFieldLabels(pattern)[key]}</span>
+                    <input value={texts[target][key]} onChange={(event) => setText(target, key, event.target.value)} />
+                  </label>
+                ))}
+              </fieldset>
+            ))}
+          </div>
+        )}
+
+        <div className="bannerPicked">
+          <h3>並べるカード（{picked.length}/{MAX_BANNER_CARDS}枚。左から順、真ん中がいちばん大きい）</h3>
+          <ol>
+            {picked.map((id, index) => {
+              const card = byId.get(id);
+              return (
+                <li key={id}>
+                  <span>{card ? `${card.cardNumber} ${card.name}${card.rarity ? `【${card.rarity}】` : ""}` : id}</span>
+                  <button type="button" className="button secondary" disabled={index === 0} onClick={() => move(id, -1)} aria-label="左へ">←</button>
+                  <button type="button" className="button secondary" disabled={index === picked.length - 1} onClick={() => move(id, 1)} aria-label="右へ">→</button>
+                  <button type="button" className="button secondary" onClick={() => toggle(id)}>外す</button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </section>
+
+      <section className="bannerPreviews">
+        {TARGETS.map((target) => (
+          <div key={target} className="panel bannerPreview">
+            <div className="panelHeader">
+              <h2>{BANNER_SIZES[target].label}</h2>
+              <button type="button" className="button" disabled={!texts || !picked.length} onClick={() => download(target)}>
+                JPG で保存
+              </button>
+            </div>
+            <canvas ref={(element) => { canvases.current[target] = element; }} aria-label={`${BANNER_SIZES[target].label}のバナー`} />
+          </div>
+        ))}
+      </section>
+
+      <section className="panel">
+        <div className="panelHeader"><h2>カードを選ぶ</h2></div>
+        <div className="bannerCards">
+          {cards.filter((card) => card.hasImage).map((card) => (
+            <button
+              type="button"
+              key={card.id}
+              className={picked.includes(card.id) ? "bannerCard picked" : "bannerCard"}
+              onClick={() => toggle(card.id)}
+              title={`${card.cardNumber} ${card.name}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/api/banners/card-image/${card.id}`} alt={card.name} loading="lazy" />
+              <span>{card.cardNumber}{card.rarity ? ` ${card.rarity}` : ""}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
