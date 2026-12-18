@@ -108,6 +108,11 @@ export default async function Page({
             <RefreshImportButton batchId={id} />
           )}
           {batch.status !== "fetching" && (
+            <Link className="button secondary" href={`/imports/${id}/add`}>
+              カードを追加
+            </Link>
+          )}
+          {batch.status !== "fetching" && (
             <DeleteImportButton batchId={id} setName={batch.set_name} status={batch.status} redirectTo="/imports" />
           )}
           <Link className="button secondary" href="/imports">

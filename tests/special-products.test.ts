@@ -126,7 +126,7 @@ test("サブカテゴリ: 一覧にない新しい弾は、公式サイトの商
   assert.equal(setNameFromOfficialTitle("ブースターパック 神の支配【OP-18】"), "神の支配");
   assert.equal(setNameFromOfficialTitle("スタートデッキEX ルフィ&エース【ST-30】"), "ルフィ&エース");
   assert.equal(setNameFromOfficialTitle("名前だけ"), null);
-  const box = { kind: "box" as const, game: "ワンピースカード", set_code: "OP-19", card_number: "" };
+  const box = { kind: "box" as const, game: "ワンピースカード" as const, set_code: "OP-19", card_number: "" };
   assert.equal(ochanokoSubcategory(box, { OP19: "新しい弾" }), "新しい弾 OP-19");
   assert.equal(ochanokoSubcategory(box), "OP-19");
   assert.equal(ochanokoSubcategory({ ...box, kind: "psa" as const, set_code: "", card_number: "ST37-006" }, { ST37: "砂漠の王女と海賊たち" }), "砂漠の王女と海賊たち ST-37");

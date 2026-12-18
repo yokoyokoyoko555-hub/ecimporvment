@@ -59,15 +59,20 @@ const codePrefix = (titleKey: string) =>
       ? "OP"
       : titleKey.slice(0, 3).toUpperCase();
 
+/** addTo: 取込の画面の「カードを追加」。その取込に足す（タイトル・セットは取込のまま。カテゴリとサブカテゴリは空なら取込のほかの商品に合わせる） */
+export type AddToImport = { batchId: string; titleKey: string; setName: string; setCode: string };
+
 export function ManualImportForm({
   templates,
+  addTo,
 }: {
   templates: ManualTemplate[];
+  addTo?: AddToImport;
 }) {
   const router = useRouter();
-  const [titleKey, setTitleKey] = useState(templates[0]?.titleKey || "");
-  const [setName, setSetName] = useState("");
-  const [setCode, setSetCode] = useState("");
+  const [titleKey, setTitleKey] = useState(addTo?.titleKey || templates[0]?.titleKey || "");
+  const [setName, setSetName] = useState(addTo?.setName || "");
+  const [setCode, setSetCode] = useState(addTo?.setCode || "");
   const [cards, setCards] = useState<CardInput[]>([emptyCard()]);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -148,19 +153,19 @@ export function ManualImportForm({
         initialStock:
           card.initialStock === "" ? null : Number(card.initialStock),
         departmentId: card.departmentId || null,
-        category: card.category || template?.displayName || "",
-        subcategory: card.subcategory || setName.replace(/\s+【/g, "【").trim(),
+        category: addTo ? card.category || null : card.category || template?.displayName || "",
+        subcategory: addTo ? card.subcategory || null : card.subcategory || setName.replace(/\s+【/g, "【").trim(),
       })),
     };
     try {
-      const response = await fetch("/api/imports/manual", {
+      const response = await fetch(addTo ? `/api/imports/${addTo.batchId}/cards` : "/api/imports/manual", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "登録に失敗しました");
-      router.push(`/imports/${result.id}`);
+      router.push(`/imports/${addTo?.batchId || result.id}`);
       router.refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "登録に失敗しました");
@@ -170,7 +175,7 @@ export function ManualImportForm({
 
   return (
     <form className="manualForm" onSubmit={submit}>
-      <section className="panel manualBatch">
+      {!addTo && <section className="panel manualBatch">
         <div className="panelHeader">
           <div>
             <h2>登録グループ</h2>
@@ -211,7 +216,7 @@ export function ManualImportForm({
             />
           </div>
         </div>
-      </section>
+      </section>}
       <div className="manualListHeader">
         <div>
           <h2>カード情報</h2>
@@ -266,6 +271,7 @@ export function ManualImportForm({
                   <input
                     value={card.rarity}
                     onChange={(e) => update(card.key, "rarity", e.target.value)}
+                    placeholder={titleKey === "onepiece" && card.isParallel ? "L ならリーダーパラレル、ほかはパラレルになります" : undefined}
                   />
                 </div>
               </div>
@@ -412,7 +418,7 @@ export function ManualImportForm({
                     onChange={(e) =>
                       update(card.key, "subcategory", e.target.value)
                     }
-                    placeholder={setName}
+                    placeholder={addTo ? "空欄ならこの取込のほかの商品と同じ" : setName}
                   />
                 </div>
               </div>
@@ -436,7 +442,7 @@ export function ManualImportForm({
       <div className="manualSubmit">
         <span>{message}</span>
         <button className="button" type="submit" disabled={saving}>
-          {saving ? "登録中…" : `${cards.length}件を登録`}
+          {saving ? "登録中…" : addTo ? `${cards.length}件をこの取込に追加` : `${cards.length}件を登録`}
         </button>
       </div>
     </form>
