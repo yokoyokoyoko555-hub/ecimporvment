@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import {
   HARRY_POTTER_IMAGE_LIMIT_BYTES,
+  imageFormat,
   prepareImageForExport,
 } from "../lib/image-export";
 
@@ -69,4 +70,14 @@ test("ハイキューのWebP画像を実データもPNGへ変換する", async (
     .toBuffer();
   const output = await prepareImageForExport("haikyu", input);
   assert.equal((await sharp(output).metadata()).format, "png");
+});
+
+test("名前が .jpg の画像は、PNG で取れても中身を JPEG にする（手動で足したカード）", async () => {
+  const png = await sharp({ create: { width: 4, height: 4, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 0.5 } } }).png().toBuffer();
+  const output = await prepareImageForExport("manual:onepiece", png, "OP01-001-01.jpg");
+  assert.equal(imageFormat(output), "jpeg");
+  // 名前を渡さないとき・もう JPEG のときは、今までどおり
+  assert.equal(await prepareImageForExport("manual:onepiece", png), png);
+  const jpeg = await sharp(png).jpeg().toBuffer();
+  assert.equal(await prepareImageForExport("manual:onepiece", jpeg, "a.JPG"), jpeg);
 });

@@ -249,7 +249,7 @@ export async function GET(request: Request) {
             const downloaded = new Uint8Array(await response.arrayBuffer());
             zip.file(
               name,
-              await prepareImageForExport(product.source_type, downloaded),
+              await prepareImageForExport(product.source_type, downloaded, name),
             );
             manifest.push(
               csvLine([

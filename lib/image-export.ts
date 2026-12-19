@@ -2,7 +2,30 @@ import sharp from "sharp";
 
 export const HARRY_POTTER_IMAGE_LIMIT_BYTES = 500_000;
 
+/** 画像の中身の形式（先頭のバイトで見る） */
+export function imageFormat(input: Uint8Array) {
+  if (input[0] === 0xff && input[1] === 0xd8 && input[2] === 0xff) return "jpeg";
+  if (input[0] === 0x89 && input[1] === 0x50 && input[2] === 0x4e && input[3] === 0x47) return "png";
+  return "other";
+}
+
+/**
+ * ZIP に入れる画像。名前が .jpg なら、中身も JPEG にする。
+ * 手動で足したカードは「型番.jpg」の名前だが、取得元の画像は PNG や WebP のことがあるため。
+ * （.png の名前のほうは今までどおり。ハリー・ポッターの 500KB 制限などを変えないため）
+ */
 export async function prepareImageForExport(
+  sourceType: string,
+  input: Uint8Array,
+  fileName = "",
+) {
+  const output = await prepareBySource(sourceType, input);
+  if (/\.jpe?g$/i.test(fileName) && imageFormat(output) !== "jpeg")
+    return sharp(output).flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
+  return output;
+}
+
+async function prepareBySource(
   sourceType: string,
   input: Uint8Array,
 ) {

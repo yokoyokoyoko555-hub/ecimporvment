@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registerShopifyProduct, sameSku, toProductSetInput } from "../lib/shopify-api";
+import { forgetOnlineStore, registerShopifyProduct, retryWait, sameSku, shopifyGraphql, toProductSetInput } from "../lib/shopify-api";
+
+retryWait.ms = 0;
 import { DEFAULT_SHOPIFY_SETTINGS, pickShopifySettings } from "../lib/shopify-csv";
 import { specialProductSchema, toShopifyItem } from "../lib/special-products";
 
@@ -34,6 +36,9 @@ test("画面の設定は、型が合う項目だけ使い、在庫・価格の�
   const settings = pickShopifySettings({ status: "active", markup: 50, hsCode: 1, vendor: "X" });
   assert.equal(settings.status, "active");
   assert.equal(settings.vendor, "X");
+  // 前に保存した「Torecabinks」は、店の書き方「TorecaBinks」にそろえる
+  assert.equal(DEFAULT_SHOPIFY_SETTINGS.vendor, "TorecaBinks");
+  assert.equal(pickShopifySettings({ vendor: "Torecabinks" }).vendor, "TorecaBinks");
   assert.equal(settings.markup, 0);
   assert.equal(settings.hsCode, "9504.40");
 });
@@ -59,6 +64,11 @@ test("同じSKUの商品がShopifyにあれば作らない。作ったらオン�
   const created = await registerShopifyProduct(psa, DEFAULT_SHOPIFY_SETTINGS, fake(false));
   assert.deepEqual([created.result, created.published], ["created", true]);
   assert.deepEqual(calls, ["productVariants", "productSet", "publications", "publishablePublish"]);
+  // オンラインストアの販売チャネルは覚えておき、2つ目からは問い合わせない
+  calls.length = 0;
+  await registerShopifyProduct(psa, DEFAULT_SHOPIFY_SETTINGS, fake(false));
+  assert.deepEqual(calls, ["productVariants", "productSet", "publishablePublish"]);
+  forgetOnlineStore();
 });
 
 test("SKU は完全に同じものだけを「もうある」とする（OP01001-01 と OP01001-01dmg を間違えない）", () => {
@@ -69,4 +79,39 @@ test("SKU は完全に同じものだけを「もうある」とする（OP01001
   assert.equal(sameSku(nodes, "OP01001-01")?.id, "gid://p/2");
   assert.equal(sameSku(nodes.slice(0, 1), "OP01001-01"), undefined);
   assert.equal(sameSku([{ sku: null, product: { id: "x", handle: "x" } }], "BOX-OP18"), undefined);
+});
+
+test("混んでいる（429・503）・通信の失敗は待ってやり直す。商品を作る呼び出しは、途中で切れた（502）ときはやり直さない", async () => {
+  process.env.SHOPIFY_SHOP = "shop"; process.env.SHOPIFY_CLIENT_ID = "id"; process.env.SHOPIFY_CLIENT_SECRET = "secret";
+  const run = (answers: (number | "network")[]) => {
+    let sent = 0;
+    const fake = (async (url: string | URL | Request) => {
+      if (String(url).endsWith("/oauth/access_token")) return new Response(JSON.stringify({ access_token: "t", expires_in: 86400 }));
+      const answer = answers[Math.min(sent, answers.length - 1)];
+      sent += 1;
+      if (answer === "network") throw new TypeError("fetch failed");
+      if (answer !== 200) return new Response("busy", { status: answer });
+      return new Response(JSON.stringify({ data: { ok: true } }));
+    }) as typeof fetch;
+    return { fake, count: () => sent };
+  };
+  const read = run([429, 503, "network", 200]);
+  assert.deepEqual(await shopifyGraphql("{shop{id}}", {}, read.fake), { ok: true });
+  assert.equal(read.count(), 4);
+
+  const busyWrite = run([429, 200]);
+  assert.deepEqual(await shopifyGraphql("mutation{x}", {}, busyWrite.fake), { ok: true });
+  assert.equal(busyWrite.count(), 2);
+
+  const brokenWrite = run([502, 200]);
+  await assert.rejects(shopifyGraphql("mutation{x}", {}, brokenWrite.fake), /502/);
+  assert.equal(brokenWrite.count(), 1);
+
+  const lostWrite = run(["network", 200]);
+  await assert.rejects(shopifyGraphql("mutation{x}", {}, lostWrite.fake), /つながりません/);
+  assert.equal(lostWrite.count(), 1);
+
+  const down = run([503]);
+  await assert.rejects(shopifyGraphql("{shop{id}}", {}, down.fake), /503/);
+  assert.equal(down.count(), 4);
 });

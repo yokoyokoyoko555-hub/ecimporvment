@@ -46,7 +46,8 @@ export const DEFAULT_SHOPIFY_SETTINGS = {
   maxQty: 0, // 0 は上限なし
   keepBack: 0,
   status: "draft",
-  vendor: "Torecabinks",
+  // 販売元。binx-global のスクリプト・手数料の商品と同じ書き方にそろえる（店に2つの名前で出ないように）
+  vendor: "TorecaBinks",
   skipZero: true,
   skipHidden: true,
   skipDamaged: false, // 傷あり（A-）も海外で売る
@@ -512,6 +513,8 @@ export function pickShopifySettings(raw: unknown): ShopifySettings {
     if (typeof value === typeof settings[key] && !(FIXED_SHOPIFY_SETTINGS as readonly string[]).includes(key))
       Object.assign(settings, { [key]: value });
   }
+  // 前に保存した設定の「Torecabinks」も、店の名前の書き方にそろえる
+  if (settings.vendor.trim().toLowerCase() === "torecabinks") settings.vendor = "TorecaBinks";
   return settings;
 }
 
