@@ -4,7 +4,7 @@ import { parseCsvRows } from "../lib/legacy-csv";
 import { buildCustomsCsv, buildShopifyCsv, customsFor, DEFAULT_SHOPIFY_SETTINGS } from "../lib/shopify-csv";
 import {
   japaneseTitle, lookupNames, normalizeSetCode, ochanokoImageNames, ochanokoSubcategory, readImages, specialProductSchema, suggestCode,
-  toOchanokoValues, toShopifyItem, toSmaregiRow,
+  ownImageIds, toOchanokoValues, toShopifyItem, toSmaregiRow,
 } from "../lib/special-products";
 
 const base = { game: "ワンピースカード", language: "ja", price: 50000, overseas_price: null, cost: null, quantity: 1, weight: null, images: [] };
@@ -145,4 +145,16 @@ test("サブカテゴリ: 一覧にない新しい弾は、公式サイトの商
   assert.equal(ochanokoSubcategory(box), "OP-19");
   assert.equal(ochanokoSubcategory({ ...box, kind: "psa" as const, set_code: "", card_number: "ST37-006" }, { ST37: "砂漠の王女と海賊たち" }), "砂漠の王女と海賊たち ST-37");
   assert.equal(ochanokoSubcategory({ ...box, set_code: "OP-18" }, { OP18: "公式の名前" }), "神の支配 OP-18");
+});
+
+test("消した商品の写真: CardFlow が持っている写真の ID だけ取り出す（外部の URL・形の違う URL は対象にしない）", () => {
+  const a = "0123456789abcdef0123456789abcdef";
+  const b = "fedcba9876543210fedcba9876543210";
+  assert.deepEqual(ownImageIds([
+    `https://cf.example/api/psa-images/${a}.jpg`,
+    `https://cf.example/api/product-images/${b}.jpg`,
+    `https://cf.example/api/product-images/${b}.jpg`,
+    "https://www.onepiece-cardgame.com/images/x.jpg",
+    "https://cf.example/api/psa-images/short.jpg",
+  ]), { psa: [a], product: [b] });
 });

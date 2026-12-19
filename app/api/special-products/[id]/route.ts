@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { pool, query } from "@/lib/db";
-import { specialProductSchema } from "@/lib/special-products";
+import { ownImageIds, specialProductSchema } from "@/lib/special-products";
 import { codeInUse, COLUMNS, fail, invalid, listSpecialProducts, saveError, valuesOf } from "@/lib/special-products-db";
 
 type Context = { params: Promise<{ id: string }> };
@@ -34,6 +34,33 @@ export async function DELETE(_request: Request, context: Context) {
   if (!pool) return fail("データベースが接続されていません", 503);
   const { id } = await context.params;
   if (!/^\d{1,18}$/.test(id)) return fail("商品が見つかりません", 404);
-  const result = await query("DELETE FROM special_products WHERE id=$1", [id]);
-  return result.rowCount ? NextResponse.json({ ok: true }) : fail("商品が見つかりません", 404);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const deleted = await client.query<{ images: string[]; exported: boolean }>(
+      `DELETE FROM special_products WHERE id=$1
+       RETURNING images, (smaregi_exported_at IS NOT NULL OR shopify_exported_at IS NOT NULL OR ochanoko_exported_at IS NOT NULL) exported`,
+      [id],
+    );
+    if (!deleted.rowCount) {
+      await client.query("ROLLBACK");
+      return fail("商品が見つかりません", 404);
+    }
+    // どこにも書き出していない商品の写真で、ほかの商品が使っていないものは一緒に消す（データベースに写真が残り続けないように）。
+    // 書き出した商品の写真は、スマレジ・Shopify・おちゃのこ・admin が URL で見ているかもしれないので残す
+    const { images, exported } = deleted.rows[0];
+    if (!exported) {
+      const ids = ownImageIds(images);
+      const unused = `NOT EXISTS (SELECT 1 FROM special_products s, unnest(s.images) u WHERE u LIKE '%/' || t.id || '.jpg')`;
+      if (ids.psa.length) await client.query(`DELETE FROM psa_images t WHERE t.id = ANY($1) AND ${unused}`, [ids.psa]);
+      if (ids.product.length) await client.query(`DELETE FROM product_images t WHERE t.id = ANY($1) AND ${unused}`, [ids.product]);
+    }
+    await client.query("COMMIT");
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }

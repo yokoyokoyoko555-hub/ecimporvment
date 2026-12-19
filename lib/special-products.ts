@@ -266,3 +266,17 @@ export function toOchanokoValues(value: SpecialProduct, officialNames: Record<st
     "公開状態": "表示",
   };
 }
+
+/**
+ * 商品の写真の URL から、CardFlow が持っている写真（PSA の写真・未開封品の写真）の ID を取り出す。
+ * 商品を消したときに、ほかで使っていない写真を消すため。外部の URL は対象にしない
+ */
+export function ownImageIds(urls: string[]) {
+  const psa = new Set<string>();
+  const product = new Set<string>();
+  for (const url of urls) {
+    const found = url.match(/\/api\/(psa-images|product-images)\/([0-9a-f]{32})\.jpg$/);
+    if (found) (found[1] === "psa-images" ? psa : product).add(found[2]);
+  }
+  return { psa: [...psa], product: [...product] };
+}
