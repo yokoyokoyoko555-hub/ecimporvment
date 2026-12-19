@@ -199,7 +199,7 @@ export const notCards = (value: Pick<SpecialInput, "kind" | "box_type">) =>
   value.kind === "box" && (value.box_type === "file" || value.box_type === "other");
 
 // CP932 にない形の記号を、同じ見た目のものに置きかえる
-const toSjisText = (value: string) =>
+export const toSjisText = (value: string) =>
   value.replace(/〜/g, "～").replace(/−/g, "－").replace(/[–—]/g, "―").replace(/‼/g, "!!").replace(/\s+/g, " ");
 
 /** スマレジの部門ID */

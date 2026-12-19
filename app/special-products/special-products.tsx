@@ -63,13 +63,14 @@ type Candidate = { title: string; url: string; thumbnail: string | null; release
 // 公式サイトの分け方: BOX・カートンはブースターとデッキ、ファイル・その他は「その他」（スリーブ・プレイマットなど）
 const officialCategories = (boxType: string) => (boxType === "file" || boxType === "other" ? "others" : "boosters,decks");
 
-export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, words, psaReady, shopifyReady }: {
+export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, words, psaReady, shopifyReady, adminReady = false }: {
   kind: "psa" | "box";
   boxTypes?: readonly BoxType[];
   initial: SpecialProduct[];
   words: Record<string, string>;
   psaReady: boolean;
   shopifyReady: boolean;
+  adminReady?: boolean;
 }) {
   const [products, setProducts] = useState(initial);
   const [form, setForm] = useState<Form>(emptyForm(kind, kind === "box" ? boxTypes[0] : ""));
@@ -390,6 +391,50 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     }
   }
 
+  // admin を通して、スマレジ・admin（在庫・原価）・Shopify に 1 回で登録する。数件ずつ送る
+  async function registerAll() {
+    if (busy || !chosen.length) return;
+    const again = chosen.filter((product) => product.smaregi_exported_at).length;
+    const notes = [
+      again ? `前にスマレジに出した商品: ${again}件（admin にもうある商品は、スマレジと admin には作らず、Shopify だけ続けます）` : "",
+      "在庫は、この画面の「数」を admin の店頭在庫に入れます。",
+    ].filter(Boolean);
+    if (!confirm(`${notes.join("\n")}\n\n${chosen.length}件をスマレジ・admin・Shopifyに登録します。よろしいですか？`)) return;
+    setBusy(true);
+    setExportMessage(null);
+    const results: { id: string; code: string; ok: boolean; smaregi: boolean; shopify: boolean; message: string }[] = [];
+    try {
+      for (let start = 0; start < chosen.length; start += 5) {
+        setExportMessage({ error: false, text: `登録しています（${start}/${chosen.length}件）…` });
+        const response = await request("/api/special-products/register-all", "POST", {
+          ids: chosen.slice(start, start + 5).map((product) => product.id), settings,
+        });
+        results.push(...((await response.json()) as { results: typeof results }).results);
+      }
+    } catch (error) {
+      results.push({ id: "", code: "", ok: false, smaregi: false, shopify: false, message: message(error) });
+    } finally {
+      const now = new Date().toISOString();
+      const byId = new Map(results.map((result) => [result.id, result]));
+      setProducts((current) => current.map((product) => {
+        const result = byId.get(product.id);
+        if (!result) return product;
+        return {
+          ...product,
+          smaregi_exported_at: result.smaregi ? now : product.smaregi_exported_at,
+          shopify_exported_at: result.shopify ? now : product.shopify_exported_at,
+        };
+      }));
+      const okCount = results.filter((result) => result.ok).length;
+      const problems = results.filter((result) => !result.ok || result.message).map((result) => `${result.code ? `${result.code}: ` : ""}${result.message}`);
+      setExportMessage({
+        error: results.some((result) => !result.ok),
+        text: `${okCount}件をスマレジ・admin に登録しました。${problems.length ? ` ${problems.join(" / ")}` : ""}`,
+      });
+      setBusy(false);
+    }
+  }
+
   function exportCustoms() {
     const { csv, missing, count } = buildCustomsCsv(chosen.map((product) => items.get(product.id)!), settings);
     if (!count) return setExportMessage({ error: true, text: "HSコードも原産国も決まっていないので、書き出す商品がありません。" });
@@ -596,6 +641,9 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
           </div>
           <div className="shopifyActions">
             <span className="shopifySummary">{chosen.length.toLocaleString()}件を選択中</span>
+            {adminReady && (
+              <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void registerAll()}>スマレジ・admin・Shopifyに一括登録</button>
+            )}
             <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void exportCsv("smaregi")}>スマレジ用CSV</button>
             {shopifyReady ? (
               <button type="button" className="button" disabled={busy || !chosen.length} onClick={() => void registerShopify()}>Shopifyに登録</button>

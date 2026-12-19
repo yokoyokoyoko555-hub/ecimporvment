@@ -39,6 +39,7 @@ const flows: Flow[] = [
     steps: [
       { place: "CardFlow", title: "鑑定番号で調べて登録する", text: "「PSA」で鑑定番号を入れて「PSAで調べる」を押すと、グレード・型番・カード名と、鑑定番号などをぼかした表・裏の写真が入ります。販売価格と原価を入れて「登録して次へ」。" },
       { place: "CardFlow", title: "写真を確かめる", text: "鑑定番号・バーコード・QR コードが隠れているか見ます。ずれていたら「外す」で外して、自分で撮った写真を足します。" },
+      { place: "CardFlow", title: "まとめて登録する", text: "「スマレジ・admin・Shopifyに一括登録」のボタンがあるときは、選んで押すだけで、スマレジの商品・admin の店頭在庫と原価・Shopify の商品（公開と在庫の連携まで）が入ります。下の「スマレジ」「Shopify」「admin」の手順はいりません（おちゃのこに出すときだけ、おちゃのこ用CSV）。" },
       { place: "スマレジ", title: "商品を入れる", text: "選んで「スマレジ用CSV」を書き出し、スマレジに取り込みます。" },
       { place: "Shopify", title: "Shopify に登録する", text: "選んで「Shopifyに登録」を押します（写真・価格・HS コード・原産国まで入ります）。鍵が設定されていないときは「Shopify用CSV」と「Shopifyの税関用CSV」を取り込みます。" },
       { place: "おちゃのこ", title: "おちゃのこにも出す", optional: true, text: "出すときだけ「おちゃのこ用CSV」を押します。写真の ZIP を画像管理に入れてから、CSV を取り込みます。" },
@@ -54,6 +55,7 @@ const flows: Flow[] = [
     link: { href: "/sealed", label: "未開封品の画面へ" },
     steps: [
       { place: "CardFlow", title: "登録する", text: "「未開封品」で種類を選び、弾のコードを入れて「公式サイトから取る」（弾のコードがない商品は「公式サイトで探す」）。名前・発売日・写真が入ります。取れないときは「写真を追加」でアップロードします。販売価格・原価・数を入れて登録します。" },
+      { place: "CardFlow", title: "まとめて登録する", text: "「スマレジ・admin・Shopifyに一括登録」のボタンがあるときは、選んで押すだけで、スマレジ・admin（店頭在庫と原価）・Shopify（公開と在庫の連携まで）に入ります。下の「スマレジ」「Shopify」「admin」の手順はいりません。ファイル・その他は HS コードがないと Shopify には出しません。" },
       { place: "スマレジ", title: "商品を入れる", text: "選んで「スマレジ用CSV」を書き出し、スマレジに取り込みます。" },
       { place: "Shopify", title: "Shopify に登録する", text: "選んで「Shopifyに登録」を押します。鍵が設定されていないときは「Shopify用CSV」と「Shopifyの税関用CSV」を取り込みます。" },
       { place: "おちゃのこ", title: "おちゃのこにも出す", optional: true, text: "出すときだけ「おちゃのこ用CSV」を押します。写真の ZIP を画像管理に入れてから、CSV を取り込みます。" },
