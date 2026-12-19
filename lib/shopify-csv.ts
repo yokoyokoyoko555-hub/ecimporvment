@@ -49,6 +49,9 @@ export const DEFAULT_SHOPIFY_SETTINGS = {
   // 販売元。binx-global のスクリプト・手数料の商品と同じ書き方にそろえる（店に2つの名前で出ないように）
   vendor: "TorecaBinks",
   skipZero: true,
+  // 価格がない（0円・空）商品も、0円で作る（admin の自動作成だけ。画面からは変えない）。
+  // 在庫は admin が価格を入れてから送るので、0円のまま売れることはない
+  zeroPrice: false,
   skipHidden: true,
   skipDamaged: false, // 傷あり（A-）も海外で売る
   wSingle: 20,
@@ -255,7 +258,7 @@ function officialOnePieceName(base: string, cardNumber: string): { name: string;
 }
 
 /** 画面で変えない設定（前にブラウザに保存した値があっても使わない） */
-export const FIXED_SHOPIFY_SETTINGS = ["currency", "rate", "markup", "exTax", "rounding", "minPrice", "maxQty", "keepBack"] as const;
+export const FIXED_SHOPIFY_SETTINGS = ["currency", "rate", "markup", "exTax", "rounding", "minPrice", "maxQty", "keepBack", "zeroPrice"] as const;
 
 export function convertPrice(yen: number, settings: ShopifySettings) {
   const base = settings.exTax ? yen / 1.1 : yen;
@@ -366,6 +369,8 @@ function convertRow(
   const images = photos.filter(Boolean).map(imageUrl);
 
   const hasPrice = yen !== null && yen > 0;
+  // 0円で作ってよいか（admin の自動作成）。マイナスなど、読めない価格は作らない
+  const priceOk = hasPrice || (settings.zeroPrice && (yen === null || yen === 0));
   const warnings: string[] = changedWarning ? [changedWarning] : [];
   if (hasJapanese(title)) warnings.push("商品名に日本語が残っている");
   if (official.warning && !edit.title) warnings.push(official.warning);
@@ -380,10 +385,10 @@ function convertRow(
 
   const isConfirmed = (warning: string) => Boolean(edit.confirmed?.includes(warning));
 
-  const price = hasPrice ? convertPrice(yen, settings) : "";
+  const price = hasPrice ? convertPrice(yen, settings) : priceOk ? "0" : "";
   const publication = row["公開状態"] || "";
   let skip = "";
-  if (!handle || !hasPrice) skip = "必要な項目がない";
+  if (!handle || !priceOk) skip = "必要な項目がない";
   else if (settings.skipZero && qty <= 0) skip = "海外に出す在庫がない";
   else if (settings.skipHidden && publication && !["公開", "表示"].includes(publication))
     skip = `おちゃのこで「${publication}」`;
@@ -424,8 +429,8 @@ function convertRow(
     description, images, edit, missing: [...missing], skip,
     warnings: warnings.filter((warning) => !isConfirmed(warning)),
     confirmed: warnings.filter(isConfirmed),
-    include: Boolean(handle) && hasPrice && (edit.pick ?? edit.include ?? !skip),
-    canInclude: Boolean(handle) && hasPrice,
+    include: Boolean(handle) && priceOk && (edit.pick ?? edit.include ?? !skip),
+    canInclude: Boolean(handle) && priceOk,
   };
 }
 

@@ -7,6 +7,7 @@ import {
   buildCustomsCsv, buildShopifyCsv, buildTranslationCsv, changeEdit, convertPrice, convertToShopify, decodeCsv,
   DEFAULT_SHOPIFY_SETTINGS as DEFAULTS, missingWords, normalizeHsCode, parseProductName, parseTranslationCsv,
   readOchanokoRows, SHOPIFY_HEADERS, type Edit, type ShopifySettings,
+  pickShopifySettings,
 } from "../lib/shopify-csv";
 
 const HEADER = "商品番号,商品名,カテゴリ,サブカテゴリ,型番/品番,販売価格,在庫数,公開状態,メイン写真,サブ写真1";
@@ -278,4 +279,12 @@ test("CP932とUTF-8を読み、違うCSVや途中で切れたCSVは断る", () =
   assert.equal(decodeCsv(Buffer.from("﻿商品名")), "商品名");
   assert.throws(() => readOchanokoRows("a,b\n1,2"), /商品名/);
   assert.throws(() => readOchanokoRows('商品名,型番/品番\n"ナミ'), /閉じていません/);
+});
+
+test("画面からの変換では、0円の商品は今までどおり出さない（0円で作るのは admin の自動作成だけ）", () => {
+  const csv = "商品番号,商品名,カテゴリ,サブカテゴリ,型番/品番,販売価格,在庫数,公開状態\r\n1,ルフィ 【L】【ST37-001】,ワンピースカード,ST-37,ST37001-01,0,3,表示";
+  const settings = pickShopifySettings({ zeroPrice: true });
+  assert.equal(settings.zeroPrice, false);
+  const [item] = convertToShopify(readOchanokoRows(csv), settings, {}, {});
+  assert.equal(item.canInclude, false);
 });

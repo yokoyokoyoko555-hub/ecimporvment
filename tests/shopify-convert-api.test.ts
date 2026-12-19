@@ -38,3 +38,13 @@ test("合言葉: 32文字以上で、合うときだけ通す", () => {
   assert.equal(validApiToken(null, token), false);
   assert.equal(validApiToken("Bearer short", "short"), false);
 });
+
+test("admin から: 0円・価格が空の商品も 0円で作る（在庫は admin が価格を入れてから送る）。マイナスは作らない", () => {
+  const results = convertForAdmin(rows(
+    "11,ルフィ 【L】【赤】【ST37-001】,ワンピースカード,ST-37,ST37001-01,0,0,表示,a.jpg",
+    "12,ルフィ 【L】【赤】【ST37-001】,ワンピースカード,ST-37,ST37001-02,,0,表示,a.jpg",
+    "13,ルフィ 【L】【赤】【ST37-001】,ワンピースカード,ST-37,ST37001-03,-5,0,表示,a.jpg",
+  ), {}, {});
+  assert.deepEqual(results.map((result) => result.create), [true, true, false]);
+  assert.equal(results[0].create && results[0].product.variants[0].price, "0");
+});

@@ -8,8 +8,8 @@ import { convertToShopify, DEFAULT_SHOPIFY_SETTINGS, type Edit, type OchanokoRow
 // 最初は出さないと決めたカテゴリ（2026-12-13）。自動では作らない
 export const AUTO_EXCLUDED_CATEGORIES = ["サプライ", "デッキ販売", "オリパ", "NARUTO"];
 
-// 自動で作るときの設定: 在庫0でも作る（入荷したら admin が数を送る）、公開して売る
-export const AUTO_SETTINGS = { ...DEFAULT_SHOPIFY_SETTINGS, skipZero: false, status: "active" };
+// 自動で作るときの設定: 在庫0でも、価格が0円・空でも作る（admin が価格を入れたら、価格と在庫を送って連携を始める）、公開して売る
+export const AUTO_SETTINGS = { ...DEFAULT_SHOPIFY_SETTINGS, skipZero: false, zeroPrice: true, status: "active" };
 
 /** 合言葉（CARDFLOW_API_TOKEN）が合うか。長さで時間が変わらないように、ハッシュにしてから比べる */
 export function validApiToken(header: string | null, token = process.env.CARDFLOW_API_TOKEN?.trim() || "") {
@@ -33,7 +33,8 @@ export function convertForAdmin(rows: OchanokoRow[], words: Record<string, strin
     const category = (rows[index]["カテゴリ"] || "").trim();
     if (AUTO_EXCLUDED_CATEGORIES.some((name) => category.includes(name))) return { code, create: false, reason: `「${category}」は海外に出さない` };
     if (!item.include || !item.canInclude) return { code, create: false, reason: item.skip || "出さない設定" };
-    const warnings = item.warnings.filter((warning) => warning !== "写真なし");
+    // 写真なし・価格なし（0円）は作ってよい。価格は admin が入れたときに送る
+    const warnings = item.warnings.filter((warning) => warning !== "写真なし" && warning !== "価格なし");
     if (warnings.length) return { code, create: false, reason: `確認が必要（${warnings.join("、")}）。CardFlow の「海外EC（Shopify）」で確かめてください` };
     const product = toProductSetInput(item, AUTO_SETTINGS, "0");
     product.variants[0].inventoryQuantities = [];
