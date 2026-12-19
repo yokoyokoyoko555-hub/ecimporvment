@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AdminApiError, adminReady, exportedFlags, registerProductsToAdmin, resultMessage, toAdminProduct, type AdminRegisterProduct } from "@/lib/admin-api";
+import { currentUser } from "@/lib/auth";
 import { pool, query } from "@/lib/db";
 import { pickShopifySettings } from "@/lib/shopify-csv";
 import { fail, listSpecialProducts } from "@/lib/special-products-db";
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
   }
   if (send.length) {
     try {
-      const done = await registerProductsToAdmin(send.map((entry) => entry.product), request.headers.get("x-cardflow-user") || "CardFlow");
+      const done = await registerProductsToAdmin(send.map((entry) => entry.product), (await currentUser())?.name || "CardFlow");
       for (const entry of send) {
         const result = done.find((row) => row.code === entry.product.code) ?? { code: entry.product.code, ok: false, error: "admin から結果が返りませんでした" };
         const flags = exportedFlags(result);

@@ -62,5 +62,12 @@ test("結果: スマレジは作れた・もうあったら登録済み。Shopif
   assert.deepEqual(exportedFlags({ code: "A", ok: true, smaregi: { status: "created" }, shopify: { status: "failed", ok: false, error: "x" } }), { smaregi: true, shopify: false });
   assert.deepEqual(exportedFlags({ code: "A", ok: false, error: "x" }), { smaregi: false, shopify: false });
   assert.match(resultMessage({ code: "A", ok: true, smaregi: { status: "created" }, shopify: { status: "failed", ok: false, error: "落ちている" } }), /もう一度押すと Shopify から続けます/);
-  assert.match(resultMessage({ code: "A", ok: true, smaregi: { status: "created" }, shopify: { status: "created_and_linked", published: true, enabled: false } }), /価格がない/);
+  // 価格がないので価格待ち → 登録済みにする。価格を送れなかった → もう一度押せるように登録済みにしない
+  const waiting = { code: "A", ok: true, smaregi: { status: "created" }, shopify: { status: "created_and_linked", published: true, enabled: false, price_missing: true } };
+  const priceFailed = { code: "A", ok: true, smaregi: { status: "linked" }, shopify: { status: "linked", published: true, enabled: false, price_missing: false } };
+  assert.deepEqual(exportedFlags(waiting), { smaregi: true, shopify: true });
+  assert.deepEqual(exportedFlags(priceFailed), { smaregi: true, shopify: false });
+  assert.match(resultMessage(waiting), /価格がない/);
+  assert.doesNotMatch(resultMessage(priceFailed), /価格がない/);
+  assert.match(resultMessage(priceFailed), /価格を送れなかった/);
 });

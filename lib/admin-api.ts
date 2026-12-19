@@ -20,7 +20,7 @@ export type AdminRegisterResult = {
   code: string; ok: boolean; error?: string; card_id?: number;
   smaregi?: { status: string; product_id?: string };
   admin?: { status: string; stock_num?: number };
-  shopify?: { status: string; ok?: boolean; published?: boolean; enabled?: boolean; error?: string };
+  shopify?: { status: string; ok?: boolean; published?: boolean; enabled?: boolean; price_missing?: boolean; error?: string };
 };
 
 /** スマレジの文字コード（CP932）にない文字 */
@@ -67,9 +67,10 @@ export async function registerProductsToAdmin(products: AdminRegisterProduct[], 
 /** 結果から、スマレジ・Shopify に登録済みにしてよいか */
 export function exportedFlags(result: AdminRegisterResult) {
   return {
-    smaregi: result.ok && ["created", "exists"].includes(result.smaregi?.status ?? ""),
-    // オンラインストアに出せたときだけ（「Shopifyに登録」と同じ）
-    shopify: result.ok && ["created_and_linked", "linked"].includes(result.shopify?.status ?? "") && result.shopify?.published !== false,
+    smaregi: result.ok && ["created", "exists", "linked"].includes(result.smaregi?.status ?? ""),
+    // オンラインストアに出せて、連携を始めた（または価格がないので価格待ち）ときだけ。価格を送れなかったときは、もう一度押せるように残す
+    shopify: result.ok && ["created_and_linked", "linked"].includes(result.shopify?.status ?? "") && result.shopify?.published !== false
+      && (result.shopify?.enabled !== false || result.shopify?.price_missing === true),
   };
 }
 
@@ -83,7 +84,9 @@ export function resultMessage(result: AdminRegisterResult) {
     shopify?.status === "dry_run" ? "Shopify はお試し中なので作っていません" : "",
     shopify?.status === "off" ? "Shopify の連携が止まっているので作っていません" : "",
     shopify && shopify.published === false ? "Shopify に作りましたが、オンラインストアに出せませんでした" : "",
-    shopify && shopify.enabled === false && shopify.status !== "failed" ? "価格がないので、Shopify の在庫はまだ送っていません" : "",
+    shopify && shopify.enabled === false && shopify.price_missing ? "価格がないので、Shopify の在庫はまだ送っていません（admin で価格を入れると始まります）" : "",
+    shopify && shopify.enabled === false && shopify.price_missing === false && shopify.status !== "failed"
+      ? "Shopify に価格を送れなかったので、連携を始めていません。もう一度押すとやり直します" : "",
   ].filter(Boolean);
   return notes.join(" / ");
 }
