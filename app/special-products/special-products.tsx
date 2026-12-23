@@ -58,7 +58,7 @@ const isPsaImage = (line: string) => /\/api\/psa-images\/[0-9a-f]{32}\.jpg$/.tes
 const imageLines = (value: string) => value.split("\n").map((line) => line.trim()).filter(Boolean);
 const isUrl = (line: string) => /^https?:\/\//.test(line);
 
-type Official = { title: string; url: string; release_date: string | null; msrp: string | null; warning: string | null };
+type Official = { title: string; code?: string; url: string; release_date: string | null; msrp: string | null; warning: string | null };
 type Candidate = { title: string; url: string; thumbnail: string | null; release_date: string | null; msrp: string | null };
 // 公式サイトの分け方: BOX・カートンはブースターとデッキ、ファイル・その他は「その他」（スリーブ・プレイマットなど）
 const officialCategories = (boxType: string) => (boxType === "file" || boxType === "other" ? "others" : "boosters,decks");
@@ -109,6 +109,10 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   }
 
   const isPsa = kind === "psa";
+  // 未開封品は PSA と同じ形: 公式サイトのリンクか言葉で「取得」し、間違いは「間違いがあれば直す」で直す（2026-12-24 ユーザー決定）。
+  // BOX・カートンは、取得した商品の弾のコード・名前で入れ替える
+  const replaceNames = !isPsa && (form.box_type === "box" || form.box_type === "case");
+  const [fixOpen, setFixOpen] = useState(false);
   const cert = form.cert_number.normalize("NFKC").replace(/\s/g, "");
 
   async function lookup() {
@@ -172,11 +176,16 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   }
 
   function applyOfficial(result: Official & { name: string; urls: string[] }, code = "") {
-    const names = code ? lookupNames(form.game, "box", code) : null;
-    setForm((current) => ({
-      ...current, ...(code ? { set_code: code } : {}),
-      name: current.name || names?.[0] || result.name, name_en: current.name_en || names?.[1] || "",
-    }));
+    // 言葉・URL で取ったときも、公式サイトの【】の中から弾のコードを入れる
+    const setCode = code || (result.code ? normalizeSetCode(result.code) : "");
+    const names = setCode ? lookupNames(form.game, "box", setCode) : null;
+    setForm((current) => replaceNames
+      // 画面に名前の欄がないときは、選んだ商品の名前で入れ替える（前に選んだ商品の名前を残さない）
+      ? { ...current, set_code: setCode, name: names?.[0] || result.name, name_en: names?.[1] || "" }
+      : {
+        ...current, ...(setCode ? { set_code: setCode } : {}),
+        name: current.name || names?.[0] || result.name, name_en: current.name_en || names?.[1] || "",
+      });
     addImages(result.urls, true);
     setOfficial(result);
     setCandidates(null);
@@ -195,19 +204,15 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     }
   }
 
-  const lookupOfficial = () => runOfficial(async () => {
-    const code = normalizeSetCode(form.set_code);
-    if (!code) return;
-    setOfficial(null);
-    applyOfficial(await fetchOfficial({ code }), code);
-  });
-
   const searchOfficial = () => runOfficial(async () => {
     const words = officialWords.trim();
     if (!words) return;
     setOfficial(null);
     const result = await fetchOfficial({ q: words, cat: officialCategories(form.box_type) });
-    if (result.candidates) {
+    if (result.candidates?.length === 1) {
+      // 1 つに決まれば、そのまま取得する
+      applyOfficial(await fetchOfficial({ url: (result.candidates[0] as Candidate).url }));
+    } else if (result.candidates) {
       setCandidates(result.candidates as Candidate[]);
       if (!result.candidates.length) setFormMessage({ error: true, text: "公式サイトに合う商品がありませんでした。言葉を変えるか、商品ページの URL を貼るか、写真をアップロードしてください" });
     } else applyOfficial(result);
@@ -252,7 +257,10 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   async function save() {
     if (busy) return;
     const parsed = specialProductSchema.safeParse(toInput(form));
-    if (!parsed.success) return setFormMessage({ error: true, text: parsed.error.issues[0]?.message || "入力内容を確認してください" });
+    if (!parsed.success) {
+      if (form.kind === "box") setFixOpen(true);
+      return setFormMessage({ error: true, text: parsed.error.issues[0]?.message || "入力内容を確認してください" });
+    }
     setBusy(true);
     try {
       const response = await request(
@@ -458,6 +466,17 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     </label>
   );
 
+  // 弾のコード・名前・英語名の欄（ワンピースの BOX・カートンでは「手で入れる」の中に置く）
+  const setFields = (
+    <>
+      {input("set_code", "弾のコード", {
+        list: "sets", placeholder: "OP-18", onBlur: (event) => commitCode(event.target.value),
+      })}
+      {input("name", "弾の名前（必須。コードを入れると自動）")}
+      {input("name_en", "弾の英語名")}
+    </>
+  );
+
   const gameAndLanguage = (
     <>
       <label>
@@ -502,35 +521,55 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                 .map((note) => <div key={note} className="warning">確認: {note}</div>)}
             </div>
           )}
-          <div className="shopifyFields">
-            {isPsa ? null : (
-              <>
-                {boxTypes.length > 1 && (
-                  <label>
-                    種類
-                    <select name="box_type" value={form.box_type} onChange={(event) => set({ box_type: event.target.value as Form["box_type"] })}>
-                      {boxTypes.map((value) => <option key={value} value={value}>{BOX_TYPES[value]}</option>)}
-                    </select>
+          {!isPsa && (
+            // PSA の「鑑定番号 → PSAで調べる」と同じ形: 公式サイトのリンクか言葉を入れて「取得」。間違いは下の「間違いがあれば直す」で直す
+            <div className="shopifyActions psaLookup officialLookupRow">
+              {boxTypes.length > 1 && (
+                <label>
+                  種類
+                  <select name="box_type" value={form.box_type} onChange={(event) => set({ box_type: event.target.value as Form["box_type"] })}>
+                    {boxTypes.map((value) => <option key={value} value={value}>{BOX_TYPES[value]}</option>)}
+                  </select>
+                </label>
+              )}
+              {form.game === "ワンピースカード" && (
+                <>
+                  <label className="officialWords">
+                    公式サイトのリンクか、弾の名前・コード
+                    <input
+                      ref={first}
+                      type="search" value={officialWords} onChange={(event) => setOfficialWords(event.target.value)}
+                      placeholder={notCards(form) ? "例: スリーブ 17 / プレミアムカードコレクション" : "例: https://www.onepiece-cardgame.com/products/op18.html / 神の支配 / OP-18"}
+                      onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void searchOfficial(); } }}
+                    />
                   </label>
-                )}
-                <div className="officialLookup">
-                  {input("set_code", "弾のコード", {
-                    ref: first, list: "sets", placeholder: "OP-18", onBlur: (event) => commitCode(event.target.value),
-                    onKeyDown: (event) => { if (event.key === "Enter" && form.game === "ワンピースカード") { event.preventDefault(); void lookupOfficial(); } },
-                  })}
-                  {form.game === "ワンピースカード" && (
-                    <button type="button" className="button secondary" disabled={busy || !form.set_code.trim()} onClick={() => void lookupOfficial()}>公式サイトから取る</button>
-                  )}
-                </div>
-                {input("name", "弾の名前（必須。コードを入れると自動）")}
-                {input("name_en", "弾の英語名")}
-              </>
-            )}
-            {!isPsa && gameAndLanguage}
+                  <button type="button" className="button" disabled={busy || !officialWords.trim()} onClick={() => void searchOfficial()}>取得</button>
+                </>
+              )}
+            </div>
+          )}
+          {candidates && candidates.length > 0 && (
+            <div className="officialCandidates">
+              {candidates.map((candidate) => (
+                <button key={candidate.url} type="button" className="officialCandidate" disabled={busy} onClick={() => void pickOfficial(candidate)}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {candidate.thumbnail ? <img src={candidate.thumbnail} alt="" /> : <span className="noThumb">写真なし</span>}
+                  <span>{candidate.title}<small>{[candidate.release_date, candidate.msrp].filter(Boolean).join(" / ")}</small></span>
+                </button>
+              ))}
+            </div>
+          )}
+          {official && (
+            <div className="specialPreview">
+              <div><b>公式サイト</b><a href={official.url} target="_blank" rel="noreferrer">{official.title}</a></div>
+              <div>{[official.release_date && `発売日 ${official.release_date}`, official.msrp && `希望小売価格 ${official.msrp}`].filter(Boolean).join(" / ")}</div>
+              {official.warning && <div className="warning">確認: {official.warning}</div>}
+            </div>
+          )}
+          <div className="shopifyFields">
             {input("price", "販売価格（円、必須）", { inputMode: "numeric" })}
             {input("cost", "原価（円）", { inputMode: "numeric" })}
             {!isPsa && input("quantity", "数", { inputMode: "numeric" })}
-            {!isPsa && input("weight", `重さ（g、梱包込み。空なら${notCards(form) ? settings.wOther : settings.wBox}）`, { inputMode: "numeric" })}
             {notCards(form) && input("hs_code", "HSコード（海外に出すときは必須。税関に出す品目の番号）", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ・ファイル（プラスチック） 3926.90", inputMode: "decimal" })}
             {!isPsa && (
               <label className="shopifyCheck">
@@ -538,42 +577,9 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                 シュリンク付き
               </label>
             )}
-            {!isPsa && input("code", `商品コード（空なら自動）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: suggestCode(form), disabled: codeLocked })}
-            {!isPsa && form.game === "ワンピースカード" && (
-              <div className="wide officialSearch">
-                <label>
-                  公式サイトで探す（言葉か、公式サイトの商品ページの URL を貼る）
-                  <input
-                    type="search" value={officialWords} onChange={(event) => setOfficialWords(event.target.value)}
-                    placeholder={form.box_type === "file" || form.box_type === "other" ? "例: スリーブ 17 / プレミアムカードコレクション" : "例: 神の支配 / https://www.onepiece-cardgame.com/products/op18.html"}
-                    onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void searchOfficial(); } }}
-                  />
-                </label>
-                <button type="button" className="button secondary" disabled={busy || !officialWords.trim()} onClick={() => void searchOfficial()}>探す</button>
-              </div>
-            )}
-            {candidates && candidates.length > 0 && (
-              <div className="wide officialCandidates">
-                <span className="subtitle">押すと、名前（空のとき）と写真が入ります。</span>
-                {candidates.map((candidate) => (
-                  <button key={candidate.url} type="button" className="officialCandidate" disabled={busy} onClick={() => void pickOfficial(candidate)}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {candidate.thumbnail ? <img src={candidate.thumbnail} alt="" /> : <span className="noThumb">写真なし</span>}
-                    <span>{candidate.title}<small>{[candidate.release_date, candidate.msrp].filter(Boolean).join(" / ")}</small></span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {official && (
-              <div className="wide specialPreview">
-                <div><b>公式サイト</b><a href={official.url} target="_blank" rel="noreferrer">{official.title}</a></div>
-                <div>{[official.release_date && `発売日 ${official.release_date}`, official.msrp && `希望小売価格 ${official.msrp}`].filter(Boolean).join(" / ")}</div>
-                {official.warning && <div className="warning">確認: {official.warning}</div>}
-              </div>
-            )}
             <label className="wide">
               写真
-              <textarea name="images" placeholder="psa-12345678.jpg" value={form.images} onChange={(event) => set({ images: event.target.value })} />
+              <textarea name="images" placeholder={isPsa ? "psa-12345678.jpg" : "op18-box.jpg"} value={form.images} onChange={(event) => set({ images: event.target.value })} />
             </label>
             <div className="wide shopifyActions">
               <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(event) => void uploadImages(event.target.files)} />
@@ -596,9 +602,22 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                 )}
               </div>
             )}
-            {!isPsa && input("title_ja", "日本語の商品名を直す（空なら自動）", { maxLength: 85 })}
-            {!isPsa && input("title_en", "英語の商品名を直す（空なら自動）", { maxLength: 255 })}
           </div>
+          {!isPsa && (
+            // 公式サイトから入る項目と、ふだん変えない項目。取得できなかった・違っていたときだけ開いて直す
+            // （ワンピース以外のゲームは公式サイトから取れないので、開いたままにする）
+            <details className="psaManual" open={fixOpen || form.game !== "ワンピースカード"} onToggle={(event) => setFixOpen(event.currentTarget.open)}>
+              <summary>間違いがあれば直す{form.set_code || form.name ? `（今: ${[form.set_code, form.name, form.name_en].filter(Boolean).join(" / ")}）` : ""}</summary>
+              <div className="shopifyFields">
+                {gameAndLanguage}
+                {setFields}
+                {input("weight", `重さ（g、梱包込み。空なら${notCards(form) ? settings.wOther : settings.wBox}）`, { inputMode: "numeric" })}
+                {input("code", `商品コード（空なら自動）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: suggestCode(form), disabled: codeLocked })}
+                {input("title_ja", "日本語の商品名を直す（空なら自動）", { maxLength: 85, placeholder: preview.ja })}
+                {input("title_en", "英語の商品名を直す（空なら自動）", { maxLength: 255 })}
+              </div>
+            </details>
+          )}
           {isPsa && (
             // PSA から入る項目。PSA で調べられなかったとき（回数切れなど）や、違っていたときだけ開いて直す
             <details className="psaManual" open={manualOpen} onToggle={(event) => setManualOpen(event.currentTarget.open)}>

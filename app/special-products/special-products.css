@@ -27,3 +27,5 @@
 .special .officialCandidate img,.special .officialCandidate .noThumb{width:56px;height:56px;object-fit:contain;flex:none}
 .special .officialCandidate .noThumb{display:grid;place-items:center;font-size:11px;color:#8a9a95;background:#f3f6f5}
 .special .officialCandidate small{display:block;color:#5b6b66;font-size:12px}
+.special .officialLookupRow{flex-wrap:wrap;align-items:flex-end}
+.special .officialLookupRow .officialWords{flex:1;min-width:260px}

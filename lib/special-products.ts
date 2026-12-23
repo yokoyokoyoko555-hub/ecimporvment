@@ -128,11 +128,14 @@ export function japaneseTitle(value: Draft) {
   const language = value.language === "ja" ? "" : mark(LANGUAGES[value.language]);
   if (value.kind === "psa")
     return `${mark(`PSA${value.grade}`)}${value.name}${mark(value.features)}${mark(value.card_number)}${language}`;
-  // BOX・カートンは「ブースターパック 名前 BOX」。ファイル・その他は名前のまま（名前に「ファイル」などを入れる）
-  const sealedBox = value.box_type === "box" || value.box_type === "case";
-  const type = sealedBox ? BOX_TYPES[value.box_type as "box" | "case"] : "";
-  const label = sealedBox ? series(value.set_code)[0] : "";
-  return `${[label, value.name, type].filter(Boolean).join(" ")}${mark(value.set_code)}${language}${value.shrink ? "" : "【シュリンクなし】"}`;
+  const shrink = value.shrink ? "" : "【シュリンクなし】";
+  // BOX・カートンは「OP01『ROMANCE DAWN』未開封BOX」（弾のコードはハイフンなし）。2026-12-24 ユーザー決定
+  if (value.box_type === "box" || value.box_type === "case") {
+    const set = value.set_code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    return `${set}${value.name ? `『${value.name}』` : ""}未開封${BOX_TYPES[value.box_type]}${language}${shrink}`;
+  }
+  // ファイル・その他は名前のまま（名前に「ファイル」などを入れる）
+  return `${value.name}${mark(value.set_code)}${language}${shrink}`;
 }
 
 /** BOX の英語の商品名。PSA は Shopify の変換（公式の英語名と辞書）に任せる */

@@ -51,7 +51,7 @@ async function detail(request: Request, product: Awaited<ReturnType<typeof findO
     }
   }
   return NextResponse.json({
-    title: product.title, name: product.name, url: product.url, release_date: product.releaseDate, msrp: product.msrp, urls,
+    title: product.title, code: product.code, name: product.name, url: product.url, release_date: product.releaseDate, msrp: product.msrp, urls,
     warning: errors.length ? `写真を${errors.length}枚取り込めませんでした（${errors[0]}）` : urls.length ? null : "公式サイトに写真がありませんでした。写真はアップロードしてください",
   });
 }

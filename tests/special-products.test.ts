@@ -44,7 +44,9 @@ test("PSAの英語名・種類・鑑定番号・重さ", () => {
 });
 
 test("BOXの商品名と、シュリンク・言語の違い", () => {
-  assert.equal(japaneseTitle(box()), "ブースターパック 神の支配 BOX【OP-18】");
+  assert.equal(japaneseTitle(box()), "OP18『神の支配』未開封BOX");
+  assert.equal(japaneseTitle(box({ set_code: "OP-01", name: "ROMANCE DAWN" })), "OP01『ROMANCE DAWN』未開封BOX");
+  assert.equal(japaneseTitle(box({ box_type: "case", shrink: false, language: "en" })), "OP18『神の支配』未開封カートン【英語版】【シュリンクなし】");
   const result = item(box());
   assert.equal(result.title, "The Dominance of God OP-18 Booster Box - Japanese One Piece Card Game");
   assert.deepEqual([result.kind, result.qty], ["box", 12]);
