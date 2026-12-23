@@ -9,7 +9,7 @@ import {
   specialProductSchema, toShopifyItem, type SpecialInput, type SpecialProduct,
 } from "@/lib/special-products";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
-import { PSA_DAILY_LIMIT, type PsaLabel } from "@/lib/psa";
+import type { PsaLabel } from "@/lib/psa";
 import { loadSettings, saveFile } from "../shopify/browser";
 
 
@@ -492,7 +492,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                 })}
                 <button type="button" className="button" disabled={busy || !psaReady || !cert} onClick={() => void lookup()}>PSAで調べる</button>
               </div>
-              <span className="subtitle">{psaReady ? `鑑定番号を入れて押すと、グレード・型番・カード名・特徴と、鑑定番号などをぼかしたPSAの写真が入ります（1枚で2回使います。無料の鍵は1日${PSA_DAILY_LIMIT}回まで）。` : "PSAの鍵（PSA_API_TOKEN）を設定すると使えます。"}</span>
+              {!psaReady && <span className="subtitle">PSAの鍵（PSA_API_TOKEN）を設定すると使えます。</span>}
             </>
           )}
           {label && label.cert === cert && (
@@ -572,13 +572,12 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
               </div>
             )}
             <label className="wide">
-              写真（1行に1つ。下の「写真を追加」でアップロードするか、おちゃのこの画像管理に入れた画像のファイル名か、https:// で始まるURL。1枚目がShopifyの代表の写真になります）
+              写真
               <textarea name="images" placeholder="psa-12345678.jpg" value={form.images} onChange={(event) => set({ images: event.target.value })} />
             </label>
             <div className="wide shopifyActions">
               <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(event) => void uploadImages(event.target.files)} />
               <button type="button" className="button secondary" disabled={busy} onClick={() => fileInput.current?.click()}>写真を追加（アップロード）</button>
-              <span className="subtitle">スマホでは、その場で撮った写真も選べます。一度に10枚まで。</span>
             </div>
             {imageLines(form.images).some(isUrl) && (
               <div className="wide psaImages">
@@ -603,7 +602,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
           {isPsa && (
             // PSA から入る項目。PSA で調べられなかったとき（回数切れなど）や、違っていたときだけ開いて直す
             <details className="psaManual" open={manualOpen} onToggle={(event) => setManualOpen(event.currentTarget.open)}>
-              <summary>商品名を手で直す（PSAで調べられなかったときも、ここに入れれば登録できます）</summary>
+              <summary>商品名を手で直す</summary>
               <div className="shopifyFields">
                 {input("title_ja", "日本語の商品名（空なら自動）", { maxLength: 85, placeholder: preview.ja })}
                 {input("title_en", "英語の商品名（空なら自動）", { maxLength: 255, placeholder: form.title_en ? "" : "2026 ONE PIECE JAPANESE ... PSA 10" })}
