@@ -113,6 +113,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   // BOX・カートンは、取得した商品の弾のコード・名前で入れ替える
   const replaceNames = !isPsa && (form.box_type === "box" || form.box_type === "case");
   const [fixOpen, setFixOpen] = useState(false);
+  // 自動の商品コードが作れない（弾のコードがない）未開封品は、商品コードを上に出して手で入れる
+  const manualCode = !isPsa && !suggestCode(form);
   const cert = form.cert_number.normalize("NFKC").replace(/\s/g, "");
 
   async function lookup() {
@@ -570,6 +572,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             {input("price", "販売価格（円、必須）", { inputMode: "numeric" })}
             {input("cost", "原価（円）", { inputMode: "numeric" })}
             {!isPsa && input("quantity", "数", { inputMode: "numeric" })}
+            {/* 弾のコードがない商品（ファンフェスタセットなど）は商品コードを自動で作れないので、ここで手で入れる（2026-12-24 ユーザー決定） */}
+            {manualCode && input("code", `商品コード（必須。半角の英数字とハイフン、20文字まで）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: "例: ETC-FANFEST2026", disabled: codeLocked })}
             {notCards(form) && input("hs_code", "HSコード", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ・ファイル（プラスチック） 3926.90", inputMode: "decimal" })}
             {!isPsa && (
               <label className="shopifyCheck">
@@ -612,7 +616,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                 {gameAndLanguage}
                 {setFields}
                 {input("weight", `重さ（g、梱包込み。空なら${notCards(form) ? settings.wOther : settings.wBox}）`, { inputMode: "numeric" })}
-                {input("code", `商品コード（空なら自動）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: suggestCode(form), disabled: codeLocked })}
+                {!manualCode && input("code", `商品コード（空なら自動）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: suggestCode(form), disabled: codeLocked })}
                 {input("title_ja", "日本語の商品名を直す（空なら自動）", { maxLength: 85, placeholder: preview.ja })}
                 {input("title_en", "英語の商品名を直す（空なら自動）", { maxLength: 255 })}
               </div>

@@ -31,7 +31,7 @@ const yen = z.number().int().max(100_000_000);
 export const specialProductSchema = z
   .object({
     kind: z.enum(["psa", "box"]),
-    code: z.string().trim().toUpperCase().min(1, "PSAは鑑定番号、BOXは弾のコードを入力してください（弾のコードがない商品は、商品コードを自分で決めて入力）").regex(/^[A-Z0-9][A-Z0-9-]{0,19}$/, "商品コードは半角の英数字とハイフンで、20文字までです"),
+    code: z.string().trim().toUpperCase().min(1, "商品コードを入力してください（弾のコードがない商品は、自分で決めて入れます）").regex(/^[A-Z0-9][A-Z0-9-]{0,19}$/, "商品コードは半角の英数字とハイフンで、20文字までです"),
     game: z.enum(GAMES),
     language: z.enum(["ja", "en", "zh", "ko"]),
     name: text(100),

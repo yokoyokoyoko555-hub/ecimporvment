@@ -154,6 +154,64 @@ export function parsePageTitle(html: string) {
   return title;
 }
 
+/** 公式サイトの、商品ページ以外のページ（イベント・ニュースなど）の URL。#section-3 は、そのページの 3 番目の見出しの商品 */
+export function officialOtherPageUrl(value: string): { url: string; section: number | null } | null {
+  try {
+    const url = new URL(value.trim());
+    if (url.hostname !== "www.onepiece-cardgame.com" || officialPageUrl(value)) return null;
+    if (!/^\/(?:[\w.-]+\/)*[\w.-]+\.(?:html|php)$/.test(url.pathname)) return null;
+    const section = url.hash.match(/^#section-(\d+)$/)?.[1];
+    return { url: `${OFFICIAL_ORIGIN}${url.pathname}`, section: section === undefined ? null : Number(section) };
+  } catch {
+    return null;
+  }
+}
+
+export type PageSection = { index: number; title: string; images: string[] };
+
+// 商品の写真でないもの（アプリのボタン・アイコン・ロゴ・共通の飾り）
+const NOT_PRODUCT_IMAGE = /\/system\/|\/renewal\/images\/common\/|\bico[_-]|logo/i;
+
+/** 商品ページ以外のページを、見出し（h2〜h4）ごとに分け、見出しの下に写真がある所だけ返す（例: イベントのページの「ファンフェスタセット2026」） */
+export function parsePageSections(html: string, pageUrl: string): PageSection[] {
+  // 本文だけを見る（上のメニュー・下のバナーの写真を拾わない）
+  const start = html.search(/class="pageTit"/);
+  const end = html.search(/class="footerBnr|<footer/);
+  const body = html.slice(start >= 0 ? start : 0, end > start ? end : html.length);
+  const sections: PageSection[] = [];
+  let current: PageSection | null = null;
+  for (const match of body.matchAll(/<(h[2-4])\b[^>]*>([\s\S]*?)<\/\1>|<img[^>]+>/g)) {
+    if (match[1]) {
+      const title = decode(match[2].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ");
+      current = { index: sections.length, title, images: [] };
+      sections.push(current);
+      continue;
+    }
+    const src = match[0].match(/data-src="([^"]+)"/)?.[1] ?? match[0].match(/\ssrc="([^"]+)"/)?.[1];
+    if (!current || !src || NOT_PRODUCT_IMAGE.test(src)) continue;
+    const image = absolute(src, pageUrl);
+    // 公式サイトの写真だけ（よそのサイトの写真は取り込まない）
+    if (!image.startsWith(`${OFFICIAL_ORIGIN}/`)) continue;
+    if (!current.images.includes(image)) current.images.push(image);
+  }
+  return sections.filter((section) => section.title && section.images.length);
+}
+
+/** 商品ページ以外のページの、見出しごとの商品（候補） */
+export async function officialPageSections(url: string) {
+  return parsePageSections(await fetchText(url), url);
+}
+
+/** 見出しの名前から、商品として使う値（【】のコード・種類の言葉を外した名前） */
+export function sectionProduct(section: PageSection, pageUrl: string): OfficialProduct & { images: string[] } {
+  const title = section.title.replace(/^[—―ー-]\s*/, "");
+  return {
+    category: null, code: title.match(/【([^】]+)】\s*$/)?.[1]?.trim() ?? "", title,
+    name: title.replace(/【[^】]*】\s*$/, "").replace(KIND_WORDS, "").trim(), url: `${pageUrl}#section-${section.index}`,
+    thumbnail: section.images[0] ?? null, releaseDate: null, msrp: null, images: section.images,
+  };
+}
+
 /** 商品ページの URL で探す。一覧にあれば一覧の内容、なければページの名前と写真だけ */
 export async function officialProductByUrl(value: string) {
   const url = officialPageUrl(value);
