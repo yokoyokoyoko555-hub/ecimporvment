@@ -479,7 +479,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     <div className="shopify special">
       <section className="panel">
         <div className="panelHeader">
-          <h2>{editing ? `${editing.code} を直す` : "1. 商品を登録する"}</h2>
+          <h2>{editing ? `${editing.code} を直す` : "商品登録"}</h2>
           {editing && <button type="button" className="button secondary" onClick={startNew}>直すのをやめる</button>}
         </div>
         <form className="shopifyBody" onSubmit={(event) => { event.preventDefault(); void save(); }}>
@@ -625,7 +625,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
       </section>
 
       <section className="panel">
-        <div className="panelHeader"><h2>2. 選んで書き出す（{products.length.toLocaleString()}件）</h2></div>
+        <div className="panelHeader"><h2>出力（{products.length.toLocaleString()}件）</h2></div>
         <div className="shopifyBody">
           <div className="shopifyFields">
             <label>

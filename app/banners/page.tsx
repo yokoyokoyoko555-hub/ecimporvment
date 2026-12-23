@@ -1,4 +1,5 @@
 import { listBatches } from "@/lib/repository";
+import { aiConfig } from "@/lib/banner-ai";
 import { BannerMaker } from "./banner-maker";
 import "./banners.css";
 
@@ -13,12 +14,13 @@ export default async function BannersPage({ searchParams }: { searchParams: Prom
       <div>
         <div className="eyebrow">Banner</div>
         <h1>バナー</h1>
-        <p className="subtitle">新弾ブースター・新スターターの発売と、YouTube の告知のバナーを作ります。取込を選ぶと、レア度の高いカードを並べます。カード・文字・背景の絵は変えられます。おちゃのこ用と Shopify 用（英語）を JPG で保存できます。</p>
+        <p className="subtitle">新弾ブースター・新スターターの発売と、YouTube の告知のバナーを作ります。キービジュアルを入れて「AIで絵を作る」を押すと、AI が背景と演出を作り、文字（弾の名前・コード・発売日）はこの画面が重ねます。おちゃのこ用と Shopify 用（英語）を JPG で保存できます。</p>
       </div>
     </header>
     <BannerMaker
       batches={batches.map((batch) => ({ id: batch.id, label: `${batch.set_name}${batch.set_code ? `（${batch.set_code}）` : ""}`, cardCount: batch.card_count }))}
       initialBatch={batches.some((batch) => batch.id === selected) ? selected! : batches[0]?.id ?? ""}
+      ai={{ ready: aiConfig().ready, model: aiConfig().model }}
     />
   </>;
 }

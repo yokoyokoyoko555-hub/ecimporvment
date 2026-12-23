@@ -9,6 +9,8 @@ export const BANNER_SIZES = {
 export type BannerTarget = keyof typeof BANNER_SIZES;
 
 export const MAX_BANNER_CARDS = 5;
+/** AI への追加の指示の長さ */
+export const MAX_AI_NOTE = 300;
 
 export type BannerCard = {
   id: string;
