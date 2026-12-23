@@ -570,7 +570,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             {input("price", "販売価格（円、必須）", { inputMode: "numeric" })}
             {input("cost", "原価（円）", { inputMode: "numeric" })}
             {!isPsa && input("quantity", "数", { inputMode: "numeric" })}
-            {notCards(form) && input("hs_code", "HSコード（海外に出すときは必須。税関に出す品目の番号）", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ・ファイル（プラスチック） 3926.90", inputMode: "decimal" })}
+            {notCards(form) && input("hs_code", "HSコード", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ・ファイル（プラスチック） 3926.90", inputMode: "decimal" })}
             {!isPsa && (
               <label className="shopifyCheck">
                 <input name="shrink" type="checkbox" checked={form.shrink} onChange={(event) => set({ shrink: event.target.checked })} />
