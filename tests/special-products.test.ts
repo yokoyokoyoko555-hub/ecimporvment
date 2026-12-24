@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseCsvRows } from "../lib/legacy-csv";
 import { buildCustomsCsv, buildShopifyCsv, customsFor, DEFAULT_SHOPIFY_SETTINGS } from "../lib/shopify-csv";
 import {
-  japaneseTitle, lookupNames, nextNumberedCode, normalizeSetCode, ochanokoImageNames, ochanokoSubcategory, readImages, specialProductSchema, suggestCode,
+  japaneseTitle, lookupNames, nextNumberedCode, normalizeSetCode, reuseDescription, ochanokoImageNames, ochanokoSubcategory, readImages, specialProductSchema, suggestCode,
   notCards, ochanokoCategory, ownImageIds, smaregiDepartment, toOchanokoValues, toShopifyItem, toSmaregiRow,
 } from "../lib/special-products";
 
@@ -189,7 +189,12 @@ test("スリーブ・デッキ販売・プレイマット: 部門・HSコード�
   assert.deepEqual([notCards(sleeve), notCards(playmat), notCards(deck)], [true, true, false]);
   assert.deepEqual([ochanokoCategory(sleeve), ochanokoCategory(deck), ochanokoCategory(playmat)], ["", "", ""]);
   assert.equal(japaneseTitle(deck), "赤紫ルフィ");
+  // 説明は同じ種類の既存の商品と同じ。既存の商品名は新しい商品名に置きかえる。既存がなければ空
   assert.equal(toOchanokoValues(saved(deck))["説明"], "");
+  const existing = { deck: { name: "【デッキ】赤紫ルフィ deck055", description: "<div>【デッキ】赤紫ルフィ deck055<br />店で組んだデッキです</div>" } };
+  assert.equal(toOchanokoValues(saved(deck), {}, existing)["説明"], "<div>赤紫ルフィ<br />店で組んだデッキです</div>");
+  assert.equal(reuseDescription({ name: "", description: "<p>共通</p>" }, "A&B"), "<p>共通</p>");
+  assert.equal(reuseDescription({ name: "旧", description: "旧と旧" }, "A&B"), "A&amp;BとA&amp;B");
 });
 
 test("スリーブ SV10・プレイマット PM・デッキ販売 deck の続き番号と、スリーブの商品名", () => {

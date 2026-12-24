@@ -6,8 +6,8 @@ import { pool, query } from "@/lib/db";
 import { toJpeg } from "@/lib/product-images";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
 import { officialSetNames } from "@/lib/onepiece-products";
-import { ochanokoCategory, ochanokoImageNames, subcategorySetCode, toOchanokoValues } from "@/lib/special-products";
-import { fail, listSpecialProducts } from "@/lib/special-products-db";
+import { isNumberedType, ochanokoCategory, ochanokoImageNames, subcategorySetCode, toOchanokoValues } from "@/lib/special-products";
+import { existingDescriptions, fail, listSpecialProducts } from "@/lib/special-products-db";
 
 // PSA・未開封品のおちゃのこ用（任意）。part=csv で商品CSV、part=images で画像管理に入れる写真のZIP。
 // 写真の名前はどちらも ochanokoImageNames で決めるので、別々に取っても合う
@@ -48,8 +48,13 @@ export async function POST(request: Request) {
     const missing = products.filter((product) => product.game === "ワンピースカード")
       .map(subcategorySetCode).filter((code) => code && !ONEPIECE_SETS[code]);
     const officialNames = await officialSetNames(missing);
+    // スリーブ・プレイマット・デッキ販売の説明は、同じ種類の既存の商品と同じにする
+    const numbered = products.map((product) => product.box_type).filter(isNumberedType);
+    const existing = numbered.length ? await existingDescriptions(numbered) : {};
+    const noDescription = products.find((product) => isNumberedType(product.box_type) && !existing[product.box_type]);
+    if (noDescription) return fail(`${noDescription.code} と同じ種類の既存の商品の説明が見つかりません。設定で、おちゃのこの最新版CSVを取り込んでください`, 400);
     const rows = products.map((product) => {
-      const values = toOchanokoValues(product, officialNames);
+      const values = toOchanokoValues(product, officialNames, existing);
       return csvLine(headers.map((header) => values[header] ?? ""));
     });
     return new NextResponse(Buffer.from(`﻿${[csvLine(headers), ...rows].join("\r\n")}\r\n`, "utf8"), {

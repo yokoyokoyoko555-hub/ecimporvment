@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { query } from "./db";
-import { NUMBERED_CODES, nextNumberedCode, type NumberedType, type SpecialInput, type SpecialProduct } from "./special-products";
+import { DESCRIPTION_SOURCE, type ExistingDescription, NUMBERED_CODES, nextNumberedCode, type NumberedType, type SpecialInput, type SpecialProduct } from "./special-products";
 
 export const COLUMNS = [
   "kind", "code", "game", "language", "name", "name_en", "set_code", "card_number", "features", "cert_number", "grade",
@@ -39,6 +39,24 @@ export async function nextCode(type: NumberedType) {
     [NUMBERED_CODES[type].like],
   );
   return nextNumberedCode(type, result.rows.map((row) => row.code));
+}
+
+/**
+ * 種類ごとに、いちばん新しい既存の商品（おちゃのこの商品番号が大きいもの）の商品名と説明。説明が空の商品は使わない。
+ * おちゃのこから取り込んだCSV（設定の「最新版CSVを取り込む」）を読むだけ
+ */
+export async function existingDescriptions(types: NumberedType[]) {
+  const found: Partial<Record<NumberedType, ExistingDescription>> = {};
+  for (const type of new Set(types)) {
+    const row = (await query<ExistingDescription>(
+      `SELECT product_name AS name, raw_data->>'説明' AS description FROM legacy_ochanoko_products
+       WHERE product_code ~* $1 AND COALESCE(raw_data->>'説明','') <> ''
+       ORDER BY CASE WHEN product_number ~ '^[0-9]+$' THEN product_number::bigint END DESC NULLS LAST LIMIT 1`,
+      [DESCRIPTION_SOURCE[type].source],
+    )).rows[0];
+    if (row) found[type] = row;
+  }
+  return found;
 }
 
 export const fail = (error: string, status: number) => NextResponse.json({ error }, { status });

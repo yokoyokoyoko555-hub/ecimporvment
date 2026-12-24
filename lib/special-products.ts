@@ -36,6 +36,10 @@ export const NUMBERED_CODES = {
   playmat: { like: "PM-%", pattern: /^PM-(\d+)$/i, format: (n: number) => `PM-${String(n).padStart(2, "0")}` },
   deck: { like: "deck%", pattern: /^deck(\d+)(?:-\d+)?$/i, format: (n: number) => `deck${String(n).padStart(3, "0")}` },
 } as const;
+/** 説明を写す既存の商品のコード。デッキは番号の商品（deck055-03）ではなく親のデッキ（deck055） */
+export const DESCRIPTION_SOURCE: Record<NumberedType, RegExp> = {
+  sleeve: NUMBERED_CODES.sleeve.pattern, playmat: NUMBERED_CODES.playmat.pattern, deck: /^deck\d+$/i,
+};
 export type NumberedType = keyof typeof NUMBERED_CODES;
 export const isNumberedType = (value: string): value is NumberedType => value in NUMBERED_CODES;
 
@@ -342,7 +346,7 @@ export function ochanokoDescription(value: Pick<SpecialInput, "kind" | "box_type
       ].join("")),
     ].join("")}</div>`;
   }
-  // スリーブ・デッキ販売・プレイマットは文面が決まるまで空
+  // スリーブ・デッキ販売・プレイマットは既存の商品の説明を使う（toOchanokoValues の existing）
   if (value.box_type !== "box" && value.box_type !== "case" && value.box_type !== "other") return "";
   return `<div class='product-info'>${[
     section("商品詳細", `<span class='product-attention-text bold'>${escapeHtml(title)}</span><br />の販売となります。`, false),
@@ -355,8 +359,21 @@ export function ochanokoDescription(value: Pick<SpecialInput, "kind" | "box_type
   ].join("")}</div>`;
 }
 
+/** 同じ種類の既存の商品（おちゃのこから取り込んだCSV）の商品名と説明。スリーブ・プレイマット・デッキ販売の説明に使う */
+export type ExistingDescription = { name: string; description: string };
+
+/**
+ * 既存の商品の説明を、新しい商品の説明にする（2026-12-24 ユーザー決定: スリーブ・デッキ販売・プレイマットの説明は既存と同じ）。
+ * 説明の中に既存の商品名があれば、新しい商品名に置きかえる
+ */
+export function reuseDescription(existing: ExistingDescription, title: string) {
+  return existing.name ? existing.description.split(existing.name).join(escapeHtml(title)) : existing.description;
+}
+
 /** おちゃのこの商品CSVの値（列の名前 → 値）。新しい商品として入れる（商品番号は空） */
-export function toOchanokoValues(value: SpecialProduct, officialNames: Record<string, string> = {}): Record<string, string | number> {
+export function toOchanokoValues(
+  value: SpecialProduct, officialNames: Record<string, string> = {}, existing: Partial<Record<NumberedType, ExistingDescription>> = {},
+): Record<string, string | number> {
   const title = japaneseTitle(value);
   const subcategory = ochanokoSubcategory(value, officialNames);
   const names = ochanokoImageNames(value).map((image) => image.name);
@@ -370,7 +387,9 @@ export function toOchanokoValues(value: SpecialProduct, officialNames: Record<st
     "在庫数": value.quantity,
     ...(names[0] ? { "メイン写真": names[0] } : {}),
     ...Object.fromEntries(names.slice(1, 50).map((name, index) => [`サブ写真${index + 1}`, name])),
-    "説明": ochanokoDescription(value, title, subcategory),
+    "説明": isNumberedType(value.box_type)
+      ? (existing[value.box_type] ? reuseDescription(existing[value.box_type]!, title) : "")
+      : ochanokoDescription(value, title, subcategory),
     "SEO：タイトル": title,
     "SEO：ディスクリプション": `${title}の商品詳細です。`,
     "公開状態": "表示",
