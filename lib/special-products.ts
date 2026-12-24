@@ -250,20 +250,76 @@ export function ochanokoImageNames(value: Pick<SpecialProduct, "id" | "kind" | "
   });
 }
 
+const escapeHtml = (value: string) =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+const SHOP_NOTICE = [
+  "コチラの商品は店頭との併売商品となっております。<br />",
+  "入金確認後に商品をご確保する関係上、ご用意できない可能性がございます。<br />",
+  "その場合の代金は全額ご返金させていただきます。<br />",
+  "ご了承ください。<br /><br />",
+].join("");
+const CONDITION_LINK = "状態表記に関しては<a href='https://torecabinks.ocnk.net/page/1' class='product-attention-text' target='_blank'>コチラ</a>をご確認ください。";
+const SHIPPING_LINK = "発送方法・送料に関しては<a href='https://torecabinks.ocnk.net/help#help_charge' class='product-attention-text' target='_blank'>コチラ</a>をご確認ください。";
+const section = (heading: string, body: string, line = true) =>
+  `<div class='product-heading bold'>${heading}</div>${line ? "<div class='product-heading-line'></div>" : ""}<div class='product-detail'>${body}</div>`;
+
+/** 説明に出す弾の名前。プロモ（P-001 など）は「プロモ」、サブカテゴリがゲームの名前（弾がない）なら出さない */
+function descriptionSetName(value: Pick<SpecialInput, "game" | "card_number">, subcategory: string) {
+  if (/^P-\d+/i.test(value.card_number)) return "プロモ";
+  return subcategory === value.game ? "" : subcategory.replace(/\s+[A-Z]+-\d{2}$/, "");
+}
+
+/**
+ * おちゃのこの商品説明（HTML）。今おちゃのこに出しているページと同じ形（2026-12-24 ユーザー指定）。
+ * - PSA: 併売のお断り・弾・商品名、PSA鑑定済み商品、15,000円以上でゆうパケット送料無料。鑑定番号は出さない
+ * - 未開封BOX・カートン: 商品名の販売、新品商品、ゆうパックのみ
+ * 「説明：改行をBRタグに置換」がどちらでも同じに見えるよう、改行を入れずに1行で出す。ファイル・その他は文面が決まるまで空
+ */
+export function ochanokoDescription(value: Pick<SpecialInput, "kind" | "box_type" | "game" | "card_number">, title: string, subcategory = "") {
+  if (value.kind === "psa") {
+    const setName = descriptionSetName(value, subcategory);
+    return `<div class='product-info'>${[
+      section("商品詳細", `${SHOP_NOTICE}${setName ? `${escapeHtml(setName)}<br />` : ""}${escapeHtml(title)}`),
+      section("状態に関して", [
+        "この商品は<span class='product-attention-text font-red'>PSA鑑定済み商品</span>になります。<br />",
+        "鑑定機関によって定められたグレードをもとに販売をさせていただいておりますため、状態による返品・交換につきましては対応いたしかねます。",
+      ].join("")),
+      section("発送方法・送料に関して", [
+        "<span class='product-attention-text font-red'>15,000円以上購入でゆうパケット送料無料</span><br />",
+        "※ご購入内容により発送方法に「ゆうパケット」をお選びいただけない場合がございます。<br />",
+        SHIPPING_LINK,
+      ].join("")),
+    ].join("")}</div>`;
+  }
+  if (value.kind !== "box" || (value.box_type !== "box" && value.box_type !== "case")) return "";
+  return `<div class='product-info'>${[
+    section("商品詳細", `<span class='product-attention-text bold'>${escapeHtml(title)}</span><br />の販売となります。`, false),
+    section("状態に関して", `この商品の状態は<span class='product-attention-text font-red'>新品商品</span>になります。<br />${CONDITION_LINK}`),
+    section("発送方法・送料に関して", [
+      "<span class='product-attention-text font-red'>本商品はゆうパックのみの配送となります</span><br />",
+      `${SHIPPING_LINK}<br />`,
+      "入金確認から<span class='product-attention-text font-red'>原則24時間</span>以内に発送いたします。",
+    ].join("")),
+  ].join("")}</div>`;
+}
+
 /** おちゃのこの商品CSVの値（列の名前 → 値）。新しい商品として入れる（商品番号は空） */
 export function toOchanokoValues(value: SpecialProduct, officialNames: Record<string, string> = {}): Record<string, string | number> {
   const title = japaneseTitle(value);
+  const subcategory = ochanokoSubcategory(value, officialNames);
   const names = ochanokoImageNames(value).map((image) => image.name);
   return {
     "商品名": title,
     "型番/品番": value.code,
     "カテゴリ": ochanokoCategory(value),
-    "サブカテゴリ": ochanokoSubcategory(value, officialNames),
+    "サブカテゴリ": subcategory,
     "販売価格": value.price,
     "ポイント発行除外": 1,
     "在庫数": value.quantity,
     ...(names[0] ? { "メイン写真": names[0] } : {}),
     ...Object.fromEntries(names.slice(1, 50).map((name, index) => [`サブ写真${index + 1}`, name])),
+    "説明": ochanokoDescription(value, title, subcategory),
     "SEO：タイトル": title,
     "SEO：ディスクリプション": `${title}の商品詳細です。`,
     "公開状態": "表示",

@@ -130,6 +130,21 @@ test("おちゃのこ用（任意）: カテゴリ・サブカテゴリ・写真
     [{ url: "https://torecabinks.ocnk.net/data/torecabinks/product/op18%20box.jpg", name: "op18 box.jpg", upload: false },
       { url: "https://example.com/a.png", name: "box-op18-2.jpg", upload: true }]);
   assert.equal(toOchanokoValues(saved(box({ box_type: "file", code: "FILE-X" })))["カテゴリ"], "ファイル");
+  // 説明はおちゃのこの今のページと同じ形。PSA は弾と商品名を出し、鑑定番号は出さない。ファイルは決まるまで空
+  assert.match(String(sealed["説明"]), /<span class='product-attention-text bold'>OP18『神の支配』未開封BOX<\/span><br \/>の販売となります。/);
+  assert.match(String(sealed["説明"]), /状態は<span class='product-attention-text font-red'>新品商品<\/span>/);
+  assert.match(String(sealed["説明"]), /本商品はゆうパックのみの配送となります/);
+  assert.doesNotMatch(String(sealed["説明"]), /[\r\n]/);
+  assert.match(String(toOchanokoValues(saved(box({ box_type: "case", code: "CASE-OP18" })))["説明"]), /未開封カートン<\/span>/);
+  assert.match(String(toOchanokoValues(saved(box({ name: "A&B<C>" })))["説明"]), /A&amp;B&lt;C&gt;/);
+  const psaDescription = String(values["説明"]);
+  assert.match(psaDescription, /店頭との併売商品/);
+  assert.match(psaDescription, /新たなる皇帝<br \/>【PSA10】モンキー・D・ルフィ【スーパーパラレル】【OP09-119】<\/div>/);
+  assert.match(psaDescription, /<span class='product-attention-text font-red'>PSA鑑定済み商品<\/span>/);
+  assert.match(psaDescription, /15,000円以上購入でゆうパケット送料無料/);
+  assert.doesNotMatch(psaDescription, /12345678|[\r\n]/);
+  assert.match(String(toOchanokoValues(saved(psa({ card_number: "P-001" })))["説明"]), /<br \/><br \/>プロモ<br \/>/);
+  assert.equal(toOchanokoValues(saved(box({ box_type: "file", code: "FILE-X" })))["説明"], "");
   // 弾がわからなければゲームの名前
   assert.equal(ochanokoSubcategory({ kind: "box", game: "ポケモンカード", set_code: "", card_number: "" }), "ポケモンカード");
   assert.equal(ochanokoSubcategory({ kind: "psa", game: "ワンピースカード", set_code: "", card_number: "EB04-001" }).endsWith("EB-04"), true);
