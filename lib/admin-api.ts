@@ -1,7 +1,7 @@
 import iconv from "iconv-lite";
 import { toProductSetInput } from "./shopify-api";
 import type { ShopifySettings } from "./shopify-csv";
-import { japaneseTitle, ochanokoCategory, smaregiDepartment, toShopifyItem, toSjisText, type SpecialProduct } from "./special-products";
+import { isNumberedType, japaneseTitle, ochanokoPlace, smaregiDepartment, type ExistingOchanokoByType, toShopifyItem, toSjisText, type SpecialProduct } from "./special-products";
 
 // admin-torecabinks の「CardFlow からの一括登録」（POST /api/cardflow/products/register）を呼ぶ。
 // PSA・未開封品を 1 回でスマレジ・admin（在庫・原価）・Shopify（作成・公開・連携）に入れる。
@@ -12,7 +12,7 @@ export const adminReady = () => Boolean(env("ADMIN_API_URL") && env("CARDFLOW_AP
 
 export type AdminRegisterProduct = {
   code: string; name: string; department_id: number; price: number; cost: number | null; quantity: number;
-  image_url: string; category: string;
+  image_url: string; category: string; sub_category: string;
   shopify: { register: boolean; product_set_input?: ReturnType<typeof toProductSetInput>; skip?: string };
 };
 
@@ -30,9 +30,16 @@ export const notInSmaregi = (text: string) => [...new Set([...text].filter((char
  * admin に送る形にする。スマレジの商品名・部門は「スマレジ用CSV」と同じ、Shopify は「Shopifyに登録」と同じ形。
  * 送れない商品は理由（文字列）を返す。Shopify に出せない商品（HS コードがないなど）は、スマレジと admin にだけ入れる
  */
-export function toAdminProduct(product: SpecialProduct, settings: ShopifySettings, words: Record<string, string>): AdminRegisterProduct | string {
+export function toAdminProduct(
+  product: SpecialProduct, settings: ShopifySettings, words: Record<string, string>, existing: ExistingOchanokoByType = {},
+): AdminRegisterProduct | string {
   const department = Number(smaregiDepartment(product));
   if (!department) return "種類を選び直してください（スマレジの部門IDが決まりません）";
+  // admin の商品マスタのカテゴリは、おちゃのこと同じにする（デッキ販売の見分けにも使われる）
+  const place = ochanokoPlace(product, {}, existing);
+  if (!place.category) return isNumberedType(product.box_type)
+    ? "同じ種類の既存の商品が見つからず、カテゴリが決まりません。設定で、おちゃのこの最新版CSVを取り込んでください"
+    : "おちゃのこのカテゴリを入力してください";
   const name = toSjisText(japaneseTitle(product));
   const broken = notInSmaregi(name);
   if (broken.length) return `商品名に、スマレジで使えない文字（${broken.join(" ")}）があります`;
@@ -42,7 +49,7 @@ export function toAdminProduct(product: SpecialProduct, settings: ShopifySetting
   if (input) input.variants[0].inventoryQuantities = []; // 在庫は admin が送る
   return {
     code: product.code, name, department_id: department, price: product.price, cost: product.cost, quantity: product.quantity,
-    image_url: product.images[0] ?? "", category: ochanokoCategory(product),
+    image_url: product.images[0] ?? "", category: place.category, sub_category: place.subcategory,
     shopify: canShopify ? { register: true, product_set_input: input } : { register: false, skip: item.skip || "確認が必要" },
   };
 }

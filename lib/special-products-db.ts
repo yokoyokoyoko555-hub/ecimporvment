@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { query } from "./db";
-import { DESCRIPTION_SOURCE, type ExistingDescription, NUMBERED_CODES, nextNumberedCode, type NumberedType, type SpecialInput, type SpecialProduct } from "./special-products";
+import { DESCRIPTION_SOURCE, isNumberedType, type ExistingOchanoko, type ExistingOchanokoByType, NUMBERED_CODES, nextNumberedCode, type NumberedType, type SpecialInput, type SpecialProduct } from "./special-products";
 
 export const COLUMNS = [
   "kind", "code", "game", "language", "name", "name_en", "set_code", "card_number", "features", "cert_number", "grade",
   "box_type", "shrink", "title_ja", "title_en", "price", "overseas_price", "cost", "quantity", "weight", "images", "hs_code",
+  "ochanoko_category", "ochanoko_subcategory",
 ] as const satisfies readonly (keyof SpecialInput)[];
 
 export const valuesOf = (value: SpecialInput) => COLUMNS.map((column) => value[column]);
@@ -42,15 +43,16 @@ export async function nextCode(type: NumberedType) {
 }
 
 /**
- * 種類ごとに、いちばん新しい既存の商品（おちゃのこの商品番号が大きいもの）の商品名と説明。説明が空の商品は使わない。
- * おちゃのこから取り込んだCSV（設定の「最新版CSVを取り込む」）を読むだけ
+ * 種類ごとに、いちばん新しい既存の商品（おちゃのこの商品番号が大きいもの）の商品名・説明・カテゴリ・サブカテゴリ。
+ * 説明かカテゴリが空の商品は使わない。おちゃのこから取り込んだCSV（設定の「最新版CSVを取り込む」）を読むだけ
  */
-export async function existingDescriptions(types: NumberedType[]) {
-  const found: Partial<Record<NumberedType, ExistingDescription>> = {};
+export async function existingOchanoko(types: NumberedType[]) {
+  const found: ExistingOchanokoByType = {};
   for (const type of new Set(types)) {
-    const row = (await query<ExistingDescription>(
-      `SELECT product_name AS name, raw_data->>'説明' AS description FROM legacy_ochanoko_products
-       WHERE product_code ~* $1 AND COALESCE(raw_data->>'説明','') <> ''
+    const row = (await query<ExistingOchanoko>(
+      `SELECT product_name AS name, raw_data->>'説明' AS description, category, COALESCE(subcategory,'') AS subcategory
+       FROM legacy_ochanoko_products
+       WHERE product_code ~* $1 AND COALESCE(raw_data->>'説明','') <> '' AND COALESCE(category,'') <> ''
        ORDER BY CASE WHEN product_number ~ '^[0-9]+$' THEN product_number::bigint END DESC NULLS LAST LIMIT 1`,
       [DESCRIPTION_SOURCE[type].source],
     )).rows[0];
@@ -58,6 +60,12 @@ export async function existingDescriptions(types: NumberedType[]) {
   }
   return found;
 }
+
+/** 商品のうちスリーブ・プレイマット・デッキ販売の種類について、既存の商品を読む */
+export const existingOchanokoFor = (products: Pick<SpecialProduct, "box_type">[]) => {
+  const types = products.map((product) => product.box_type).filter(isNumberedType);
+  return types.length ? existingOchanoko(types) : Promise.resolve({} as ExistingOchanokoByType);
+};
 
 export const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 export const invalid = (error: z.ZodError) => fail(error.issues[0]?.message || "入力内容を確認してください", 400);

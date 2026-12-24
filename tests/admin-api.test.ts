@@ -19,7 +19,7 @@ test("admin に送る形: スマレジの商品名・部門は「スマレジ用
   if (typeof built === "string") return;
   assert.equal(built.code, "PSA-12345678");
   assert.ok(built.department_id > 0);
-  assert.deepEqual([built.price, built.cost, built.quantity, built.category], [50000, 30000, 1, "PSA鑑定品"]);
+  assert.deepEqual([built.price, built.cost, built.quantity, built.category], [50000, 30000, 1, "鑑定品"]);
   assert.equal(built.shopify.register, true);
   assert.deepEqual(built.shopify.product_set_input?.variants[0].inventoryQuantities, []);
   assert.equal(built.shopify.product_set_input?.variants[0].sku, "PSA-12345678");
@@ -70,4 +70,15 @@ test("結果: スマレジは作れた・もうあったら登録済み。Shopif
   assert.match(resultMessage(waiting), /価格がない/);
   assert.doesNotMatch(resultMessage(priceFailed), /価格がない/);
   assert.match(resultMessage(priceFailed), /価格を送れなかった/);
+});
+
+test("admin に送る形: カテゴリ・サブカテゴリはおちゃのこと同じ。スリーブなどは既存の商品から取り、なければ止める", () => {
+  const sleeve = saved({ kind: "box", box_type: "sleeve", code: "SV10-118", name: "スリーブ", cert_number: "", grade: "", card_number: "", hs_code: "3926.90" });
+  assert.match(String(toAdminProduct(sleeve, DEFAULT_SHOPIFY_SETTINGS, {})), /最新版CSV/);
+  const built = toAdminProduct(sleeve, DEFAULT_SHOPIFY_SETTINGS, {}, { sleeve: { name: "", description: "x", category: "サプライ", subcategory: "スリーブ" } });
+  assert.ok(typeof built !== "string");
+  assert.deepEqual([built.category, built.sub_category], ["サプライ", "スリーブ"]);
+  const box = toAdminProduct(saved({ kind: "box", box_type: "case", code: "CTN-1", name: "神の支配", cert_number: "", grade: "", card_number: "" }), DEFAULT_SHOPIFY_SETTINGS, {});
+  assert.ok(typeof box !== "string");
+  assert.deepEqual([box.category, box.sub_category], ["未開封品", "カートン"]);
 });

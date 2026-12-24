@@ -82,6 +82,9 @@ export const specialProductSchema = z
     weight: z.number().int().positive().max(100_000).nullable(),
     // カードではない未開封品（ファイル・その他・スリーブ・プレイマット）だけ使う（BOX・カートン・デッキ・PSA はカードの 9504.40）
     hs_code: z.string().trim().regex(/^(\d{4}(\.\d{2}){0,2})?$/, "HSコードは 3926.90 のように、数字4桁（と .2桁）で入れてください").default(""),
+    // おちゃのこのカテゴリ・サブカテゴリ。「その他」だけ1つずつ入れる（2026-12-24 ユーザー決定）。ほかの種類は自動で決める
+    ochanoko_category: text(50),
+    ochanoko_subcategory: text(100),
     images: z.array(z.url({ protocol: /^https$/, error: "写真は、おちゃのこの画像のファイル名（例: psa-1.jpg）か https:// で始まるURLを1行に1つ入れてください" }).max(1000).refine((url) => !/\.ocnk\.net\/admin\//.test(url), "おちゃのこの管理画面のURLは使えません。画像のファイル名を入れてください")).max(20),
   })
   .superRefine((value, context) => {
@@ -96,6 +99,7 @@ export const specialProductSchema = z
     } else {
       if (!value.name) fail("名前を入力してください");
       if (!value.box_type) fail("種類（BOX・カートン・ファイルなど）を選んでください");
+      if (value.box_type === "other" && !(value.ochanoko_category && value.ochanoko_subcategory)) fail("「その他」は、おちゃのこのカテゴリとサブカテゴリを入力してください");
     }
     if (japaneseTitle(value).length > 85) fail("商品名が長すぎます（85文字まで）");
   });
@@ -248,14 +252,35 @@ export const smaregiDepartment = (value: Pick<SpecialInput, "kind" | "box_type">
 export const toSmaregiRow = (value: SpecialInput) =>
   ["", smaregiDepartment(value), value.code, toSjisText(japaneseTitle(value)), value.cost === null ? "" : String(value.cost), String(value.price), "0"];
 
-// おちゃのこのカテゴリ（2026-12-18 決定: 新しく作る）。サブカテゴリは弾（国内のカードと同じ「名前 OP-09」の形）。
-// スリーブ・デッキ販売・プレイマットのカテゴリは、ユーザーが後で決める（決まるまで、おちゃのこ用には書き出せない）
-export const OCHANOKO_CATEGORIES: Record<"psa" | BoxType, string> = {
-  psa: "PSA鑑定品", box: "未開封BOX", case: "未開封カートン", file: "ファイル", other: "その他未開封品", sleeve: "", deck: "", playmat: "",
-};
+/** おちゃのこのカテゴリとサブカテゴリ */
+export type OchanokoPlace = { category: string; subcategory: string };
+/** 同じ種類の既存の商品（おちゃのこから取り込んだCSV）の商品名・説明・カテゴリ・サブカテゴリ。スリーブ・プレイマット・デッキ販売に使う */
+export type ExistingOchanoko = OchanokoPlace & { name: string; description: string };
+export type ExistingOchanokoByType = Partial<Record<NumberedType, ExistingOchanoko>>;
 
-export const ochanokoCategory = (value: Pick<SpecialInput, "kind" | "box_type">) =>
-  value.kind === "psa" ? OCHANOKO_CATEGORIES.psa : value.box_type ? OCHANOKO_CATEGORIES[value.box_type] : "";
+// おちゃのこのカテゴリ（2026-12-24 ユーザー決定）。
+// PSA は「鑑定品」（サブカテゴリは弾）、BOX・カートン・ファイルは「未開封品」の BOX・カートン・ファイル、
+// その他は1つずつ入れる、スリーブ・デッキ販売・プレイマットは今おちゃのこにある同じ種類の商品と同じ
+export const PSA_OCHANOKO_CATEGORY = "鑑定品";
+const SEALED_PLACES = {
+  box: { category: "未開封品", subcategory: "BOX" },
+  case: { category: "未開封品", subcategory: "カートン" },
+  file: { category: "未開封品", subcategory: "ファイル" },
+} as const satisfies Partial<Record<BoxType, OchanokoPlace>>;
+
+/** おちゃのこのカテゴリとサブカテゴリ。決まらなければ空 */
+export function ochanokoPlace(
+  value: Pick<SpecialInput, "kind" | "box_type" | "game" | "set_code" | "card_number" | "ochanoko_category" | "ochanoko_subcategory">,
+  officialNames: Record<string, string> = {}, existing: ExistingOchanokoByType = {},
+): OchanokoPlace {
+  if (value.kind === "psa") return { category: PSA_OCHANOKO_CATEGORY, subcategory: ochanokoSubcategory(value, officialNames) };
+  if (value.box_type === "other") return { category: value.ochanoko_category, subcategory: value.ochanoko_subcategory };
+  if (isNumberedType(value.box_type)) {
+    const found = existing[value.box_type];
+    return { category: found?.category ?? "", subcategory: found?.subcategory ?? "" };
+  }
+  return value.box_type ? SEALED_PLACES[value.box_type] : { category: "", subcategory: "" };
+}
 
 /** サブカテゴリに使う弾のコード（PSA は型番から。OP09-119 → OP-09）。弾がなければ空 */
 export function subcategorySetCode(value: Pick<SpecialInput, "kind" | "set_code" | "card_number">) {
@@ -359,29 +384,28 @@ export function ochanokoDescription(value: Pick<SpecialInput, "kind" | "box_type
   ].join("")}</div>`;
 }
 
-/** 同じ種類の既存の商品（おちゃのこから取り込んだCSV）の商品名と説明。スリーブ・プレイマット・デッキ販売の説明に使う */
-export type ExistingDescription = { name: string; description: string };
-
 /**
  * 既存の商品の説明を、新しい商品の説明にする（2026-12-24 ユーザー決定: スリーブ・デッキ販売・プレイマットの説明は既存と同じ）。
  * 説明の中に既存の商品名があれば、新しい商品名に置きかえる
  */
-export function reuseDescription(existing: ExistingDescription, title: string) {
+export function reuseDescription(existing: Pick<ExistingOchanoko, "name" | "description">, title: string) {
   return existing.name ? existing.description.split(existing.name).join(escapeHtml(title)) : existing.description;
 }
 
 /** おちゃのこの商品CSVの値（列の名前 → 値）。新しい商品として入れる（商品番号は空） */
 export function toOchanokoValues(
-  value: SpecialProduct, officialNames: Record<string, string> = {}, existing: Partial<Record<NumberedType, ExistingDescription>> = {},
+  value: SpecialProduct, officialNames: Record<string, string> = {}, existing: ExistingOchanokoByType = {},
 ): Record<string, string | number> {
   const title = japaneseTitle(value);
-  const subcategory = ochanokoSubcategory(value, officialNames);
+  const place = ochanokoPlace(value, officialNames, existing);
+  // 説明に出す弾の名前は、カテゴリによらず弾から作る
+  const setSubcategory = ochanokoSubcategory(value, officialNames);
   const names = ochanokoImageNames(value).map((image) => image.name);
   return {
     "商品名": title,
     "型番/品番": value.code,
-    "カテゴリ": ochanokoCategory(value),
-    "サブカテゴリ": subcategory,
+    "カテゴリ": place.category,
+    "サブカテゴリ": place.subcategory,
     "販売価格": value.price,
     "ポイント発行除外": 1,
     "在庫数": value.quantity,
@@ -389,7 +413,7 @@ export function toOchanokoValues(
     ...Object.fromEntries(names.slice(1, 50).map((name, index) => [`サブ写真${index + 1}`, name])),
     "説明": isNumberedType(value.box_type)
       ? (existing[value.box_type] ? reuseDescription(existing[value.box_type]!, title) : "")
-      : ochanokoDescription(value, title, subcategory),
+      : ochanokoDescription(value, title, setSubcategory),
     "SEO：タイトル": title,
     "SEO：ディスクリプション": `${title}の商品詳細です。`,
     "公開状態": "表示",

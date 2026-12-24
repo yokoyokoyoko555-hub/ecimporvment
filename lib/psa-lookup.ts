@@ -56,7 +56,7 @@ export function psaProductFromLabel(
     name: names?.[0] ?? "", name_en: "", set_code: "", card_number: label.found.card_number ?? "",
     features: label.found.features ?? "", cert_number: input.cert, grade: label.grade, box_type: "", shrink: true,
     title_ja: "", title_en: label.found.title_en ?? "",
-    price: input.price, overseas_price: null, cost: input.cost, quantity: 1, weight: null, hs_code: "", images: input.images,
+    price: input.price, overseas_price: null, cost: input.cost, quantity: 1, weight: null, hs_code: "", ochanoko_category: "", ochanoko_subcategory: "", images: input.images,
     id: input.id, smaregi_exported_at: null, ochanoko_exported_at: null, shopify_exported_at: null, updated_at: "",
   };
 }

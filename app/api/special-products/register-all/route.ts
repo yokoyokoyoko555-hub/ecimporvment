@@ -4,7 +4,7 @@ import { AdminApiError, adminReady, exportedFlags, registerProductsToAdmin, resu
 import { currentUser } from "@/lib/auth";
 import { pool, query } from "@/lib/db";
 import { pickShopifySettings } from "@/lib/shopify-csv";
-import { fail, listSpecialProducts } from "@/lib/special-products-db";
+import { existingOchanokoFor, fail, listSpecialProducts } from "@/lib/special-products-db";
 
 // PSA・未開封品を、admin を通して 1 回でスマレジ・admin・Shopify に登録する（スマレジ用CSV・CSV の取り込み・在庫の手入力・Shopify 連携のボタンの代わり）。画面から数件ずつ呼ぶ
 const schema = z.object({
@@ -23,8 +23,10 @@ export async function POST(request: Request) {
 
   const results: { id: string; code: string; ok: boolean; smaregi: boolean; shopify: boolean; message: string }[] = [];
   const send: { id: string; product: AdminRegisterProduct }[] = [];
-  for (const product of await listSpecialProducts(parsed.data.ids)) {
-    const built = toAdminProduct(product, settings, words);
+  const products = await listSpecialProducts(parsed.data.ids);
+  const existing = await existingOchanokoFor(products);
+  for (const product of products) {
+    const built = toAdminProduct(product, settings, words, existing);
     if (typeof built === "string") results.push({ id: product.id, code: product.code, ok: false, smaregi: false, shopify: false, message: built });
     else send.push({ id: product.id, product: built });
   }

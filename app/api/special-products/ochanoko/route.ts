@@ -6,8 +6,8 @@ import { pool, query } from "@/lib/db";
 import { toJpeg } from "@/lib/product-images";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
 import { officialSetNames } from "@/lib/onepiece-products";
-import { isNumberedType, ochanokoCategory, ochanokoImageNames, subcategorySetCode, toOchanokoValues } from "@/lib/special-products";
-import { existingDescriptions, fail, listSpecialProducts } from "@/lib/special-products-db";
+import { isNumberedType, ochanokoImageNames, ochanokoPlace, subcategorySetCode, toOchanokoValues } from "@/lib/special-products";
+import { existingOchanokoFor, fail, listSpecialProducts } from "@/lib/special-products-db";
 
 // PSA・未開封品のおちゃのこ用（任意）。part=csv で商品CSV、part=images で画像管理に入れる写真のZIP。
 // 写真の名前はどちらも ochanokoImageNames で決めるので、別々に取っても合う
@@ -39,8 +39,12 @@ export async function POST(request: Request) {
   const { ids, part } = parsed.data;
   const products = (await listSpecialProducts(ids)).reverse();
   if (products.length !== new Set(ids).size) return fail("消された商品が入っています。画面を読み込み直してください", 409);
-  const unknown = products.find((product) => !ochanokoCategory(product));
-  if (unknown) return fail(`${unknown.code} はおちゃのこのカテゴリが決まっていません（スリーブ・デッキ販売・プレイマットはまだ書き出せません。ほかの種類なら選び直してください）`, 400);
+  // スリーブ・プレイマット・デッキ販売のカテゴリ・サブカテゴリ・説明は、同じ種類の既存の商品と同じにする
+  const existing = await existingOchanokoFor(products);
+  const noExisting = products.find((product) => isNumberedType(product.box_type) && !existing[product.box_type]);
+  if (noExisting) return fail(`${noExisting.code} と同じ種類の既存の商品（説明とカテゴリのあるもの）が見つかりません。設定で、おちゃのこの最新版CSVを取り込んでください`, 400);
+  const unknown = products.find((product) => !ochanokoPlace(product, {}, existing).category);
+  if (unknown) return fail(`${unknown.code} はおちゃのこのカテゴリが決まっていません（「その他」は、商品を開いてカテゴリとサブカテゴリを入れてください）`, 400);
 
   if (part === "csv") {
     const headers = ochanokoHeaders();
@@ -48,11 +52,6 @@ export async function POST(request: Request) {
     const missing = products.filter((product) => product.game === "ワンピースカード")
       .map(subcategorySetCode).filter((code) => code && !ONEPIECE_SETS[code]);
     const officialNames = await officialSetNames(missing);
-    // スリーブ・プレイマット・デッキ販売の説明は、同じ種類の既存の商品と同じにする
-    const numbered = products.map((product) => product.box_type).filter(isNumberedType);
-    const existing = numbered.length ? await existingDescriptions(numbered) : {};
-    const noDescription = products.find((product) => isNumberedType(product.box_type) && !existing[product.box_type]);
-    if (noDescription) return fail(`${noDescription.code} と同じ種類の既存の商品の説明が見つかりません。設定で、おちゃのこの最新版CSVを取り込んでください`, 400);
     const rows = products.map((product) => {
       const values = toOchanokoValues(product, officialNames, existing);
       return csvLine(headers.map((header) => values[header] ?? ""));

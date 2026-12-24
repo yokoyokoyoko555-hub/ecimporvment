@@ -4,7 +4,7 @@ import { parseCsvRows } from "../lib/legacy-csv";
 import { buildCustomsCsv, buildShopifyCsv, customsFor, DEFAULT_SHOPIFY_SETTINGS } from "../lib/shopify-csv";
 import {
   japaneseTitle, lookupNames, nextNumberedCode, normalizeSetCode, reuseDescription, ochanokoImageNames, ochanokoSubcategory, readImages, specialProductSchema, suggestCode,
-  notCards, ochanokoCategory, ownImageIds, smaregiDepartment, toOchanokoValues, toShopifyItem, toSmaregiRow,
+  notCards, ochanokoPlace, ownImageIds, smaregiDepartment, toOchanokoValues, toShopifyItem, toSmaregiRow,
 } from "../lib/special-products";
 
 const base = { game: "ワンピースカード", language: "ja", price: 50000, overseas_price: null, cost: null, quantity: 1, weight: null, images: [] };
@@ -13,7 +13,8 @@ const psa = (change = {}) => specialProductSchema.parse({
   cert_number: "12345678", grade: "10", ...change,
 });
 const box = (change = {}) => specialProductSchema.parse({
-  ...base, kind: "box", code: "BOX-OP18", name: "神の支配", name_en: "The Dominance of God", set_code: "OP-18", box_type: "box", quantity: 12, ...change,
+  ...base, kind: "box", code: "BOX-OP18", name: "神の支配", name_en: "The Dominance of God", set_code: "OP-18", box_type: "box", quantity: 12,
+  ochanoko_category: "未開封品", ochanoko_subcategory: "その他", ...change,
 });
 const saved = (value: ReturnType<typeof psa>) => ({ ...value, id: "1", smaregi_exported_at: null, shopify_exported_at: null, ochanoko_exported_at: null, updated_at: "" });
 const item = (value: ReturnType<typeof psa>, settings = {}) => toShopifyItem(saved(value), { ...DEFAULT_SHOPIFY_SETTINGS, ...settings }, {});
@@ -115,7 +116,7 @@ test("おちゃのこ用（任意）: カテゴリ・サブカテゴリ・写真
   const own = "https://ecimporvment-production.up.railway.app/api/psa-images/eeb5e16a43613e54051fa22da6dcf49f.jpg";
   const values = toOchanokoValues({ ...saved(psa({ images: [own, own.replace("eeb5", "aaaa")] })), id: "42" });
   assert.equal(values["型番/品番"], "PSA-12345678");
-  assert.equal(values["カテゴリ"], "PSA鑑定品");
+  assert.equal(values["カテゴリ"], "鑑定品");
   assert.equal(values["サブカテゴリ"], "新たなる皇帝 OP-09");
   assert.equal(values["商品名"], "【PSA10】モンキー・D・ルフィ【スーパーパラレル】【OP09-119】");
   assert.deepEqual([values["メイン写真"], values["サブ写真1"]], ["psa-42.jpg", "psa-42-2.jpg"]);
@@ -123,13 +124,22 @@ test("おちゃのこ用（任意）: カテゴリ・サブカテゴリ・写真
   assert.equal(values["公開状態"], "表示");
 
   const sealed = toOchanokoValues(saved(box({ images: ["https://torecabinks.ocnk.net/data/torecabinks/product/op18%20box.jpg", "https://example.com/a.png"] })));
-  assert.equal(sealed["カテゴリ"], "未開封BOX");
-  assert.equal(sealed["サブカテゴリ"], "神の支配 OP-18");
+  assert.equal(sealed["カテゴリ"], "未開封品");
+  assert.equal(sealed["サブカテゴリ"], "BOX");
   // もとからおちゃのこにある写真はそのファイル名。ほかは商品コードの名前で ZIP に入れる
   assert.deepEqual(ochanokoImageNames(saved(box({ images: ["https://torecabinks.ocnk.net/data/torecabinks/product/op18%20box.jpg", "https://example.com/a.png"] }))),
     [{ url: "https://torecabinks.ocnk.net/data/torecabinks/product/op18%20box.jpg", name: "op18 box.jpg", upload: false },
       { url: "https://example.com/a.png", name: "box-op18-2.jpg", upload: true }]);
-  assert.equal(toOchanokoValues(saved(box({ box_type: "file", code: "FILE-X" })))["カテゴリ"], "ファイル");
+  const file = toOchanokoValues(saved(box({ box_type: "file", code: "FILE-X" })));
+  assert.deepEqual([file["カテゴリ"], file["サブカテゴリ"]], ["未開封品", "ファイル"]);
+  // ファイルの説明の弾の名前は、サブカテゴリではなく弾から作る
+  assert.match(String(file["説明"]), /神の支配<br \/>/);
+  const carton = toOchanokoValues(saved(box({ box_type: "case", code: "CTN-OP18" })));
+  assert.deepEqual([carton["カテゴリ"], carton["サブカテゴリ"]], ["未開封品", "カートン"]);
+  // その他は1つずつ入れたカテゴリ・サブカテゴリ。入れていなければ登録できない
+  const other = toOchanokoValues(saved(box({ box_type: "other", code: "ETC-X", ochanoko_category: "未開封品", ochanoko_subcategory: "その他" })));
+  assert.deepEqual([other["カテゴリ"], other["サブカテゴリ"]], ["未開封品", "その他"]);
+  assert.throws(() => box({ box_type: "other", code: "ETC-X", ochanoko_subcategory: "" }), /カテゴリとサブカテゴリ/);
   // 説明はおちゃのこの今のページと同じ形。PSA は弾と商品名を出し、鑑定番号は出さない。未開封品はどの種類も同じ文
   assert.match(String(sealed["説明"]), /<span class='product-attention-text bold'>OP18『神の支配』未開封BOX<\/span><br \/>の販売となります。/);
   assert.match(String(sealed["説明"]), /状態は<span class='product-attention-text font-red'>新品商品<\/span>/);
@@ -181,18 +191,21 @@ test("消した商品の写真: CardFlow が持っている写真の ID だけ�
   ]), { psa: [a], product: [b] });
 });
 
-test("スリーブ・デッキ販売・プレイマット: 部門・HSコード。おちゃのこのカテゴリは決まるまで空", () => {
+test("スリーブ・デッキ販売・プレイマット: 部門・HSコード。おちゃのこのカテゴリ・説明は既存の商品と同じ", () => {
   const sleeve = box({ box_type: "sleeve", code: "SV10-118", name: "オフィシャルカードスリーブ 17", set_code: "", hs_code: "3926.90" });
   const playmat = box({ box_type: "playmat", code: "PM-18", name: "プレイマット", set_code: "" });
   const deck = box({ box_type: "deck", code: "deck056", name: "赤紫ルフィ", set_code: "" });
   assert.deepEqual([smaregiDepartment(sleeve), smaregiDepartment(playmat), smaregiDepartment(deck)], ["9", "9", "6"]);
   assert.deepEqual([notCards(sleeve), notCards(playmat), notCards(deck)], [true, true, false]);
-  assert.deepEqual([ochanokoCategory(sleeve), ochanokoCategory(deck), ochanokoCategory(playmat)], ["", "", ""]);
+  // 既存の商品がなければカテゴリは空（書き出せない）
+  assert.deepEqual([sleeve, deck, playmat].map((value) => ochanokoPlace(value).category), ["", "", ""]);
   assert.equal(japaneseTitle(deck), "赤紫ルフィ");
   // 説明は同じ種類の既存の商品と同じ。既存の商品名は新しい商品名に置きかえる。既存がなければ空
   assert.equal(toOchanokoValues(saved(deck))["説明"], "");
-  const existing = { deck: { name: "【デッキ】赤紫ルフィ deck055", description: "<div>【デッキ】赤紫ルフィ deck055<br />店で組んだデッキです</div>" } };
-  assert.equal(toOchanokoValues(saved(deck), {}, existing)["説明"], "<div>赤紫ルフィ<br />店で組んだデッキです</div>");
+  const existing = { deck: { name: "【デッキ】赤紫ルフィ deck055", description: "<div>【デッキ】赤紫ルフィ deck055<br />店で組んだデッキです</div>", category: "デッキ販売", subcategory: "ワンピース" } };
+  const values = toOchanokoValues(saved(deck), {}, existing);
+  assert.equal(values["説明"], "<div>赤紫ルフィ<br />店で組んだデッキです</div>");
+  assert.deepEqual([values["カテゴリ"], values["サブカテゴリ"]], ["デッキ販売", "ワンピース"]);
   assert.equal(reuseDescription({ name: "", description: "<p>共通</p>" }, "A&B"), "<p>共通</p>");
   assert.equal(reuseDescription({ name: "旧", description: "旧と旧" }, "A&B"), "A&amp;BとA&amp;B");
 });

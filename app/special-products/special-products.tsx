@@ -21,6 +21,7 @@ const emptyForm = (kind: "psa" | "box", boxType: BoxType | "" = kind === "box" ?
   kind, code: "", game: "ワンピースカード", language: "ja", name: "", name_en: "", set_code: "", card_number: "", features: "",
   cert_number: "", grade: "", box_type: boxType, shrink: true, title_ja: "", title_en: "",
   price: "", overseas_price: "", cost: "", quantity: "1", weight: "", images: "", hs_code: "",
+  ochanoko_category: "", ochanoko_subcategory: "",
 });
 
 const toForm = (product: SpecialProduct): Form => ({
@@ -599,6 +600,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             {/* 弾のコードがない商品（ファンフェスタセットなど）は商品コードを自動で作れないので、ここで手で入れる（2026-12-24 ユーザー決定） */}
             {manualCode && input("code", `商品コード${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: numbered ? "次の番号を取っています…" : "例: ETC-FANFEST2026", disabled: codeLocked })}
             {manualCode && numbered && !codeLocked && <small className="wide">店の続き番号の次を入れています。おちゃのこの最新版CSVを設定で取り込んでから登録すると、番号がぶつかりません</small>}
+            {!isPsa && form.box_type === "other" && input("ochanoko_category", "おちゃのこのカテゴリ（必須）", { placeholder: "例: 未開封品" })}
+            {!isPsa && form.box_type === "other" && input("ochanoko_subcategory", "おちゃのこのサブカテゴリ（必須）", { placeholder: "例: その他" })}
             {notCards(form) && input("hs_code", "HSコード", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ・ファイル（プラスチック） 3926.90", inputMode: "decimal" })}
             <label className="wide">
               写真
