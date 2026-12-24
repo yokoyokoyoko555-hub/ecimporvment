@@ -573,7 +573,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             {input("cost", "原価（円）", { inputMode: "numeric" })}
             {!isPsa && input("quantity", "数", { inputMode: "numeric" })}
             {/* 弾のコードがない商品（ファンフェスタセットなど）は商品コードを自動で作れないので、ここで手で入れる（2026-12-24 ユーザー決定） */}
-            {manualCode && input("code", `商品コード（必須。半角の英数字とハイフン、20文字まで）${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: "例: ETC-FANFEST2026", disabled: codeLocked })}
+            {manualCode && input("code", `商品コード${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: "例: ETC-FANFEST2026", disabled: codeLocked })}
             {notCards(form) && input("hs_code", "HSコード", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ・ファイル（プラスチック） 3926.90", inputMode: "decimal" })}
             {!isPsa && (
               <label className="shopifyCheck">
