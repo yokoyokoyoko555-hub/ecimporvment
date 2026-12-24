@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sendJson } from "@/lib/post-json";
 import { buildCustomsCsv, buildShopifyCsv, DEFAULT_SHOPIFY_SETTINGS } from "@/lib/shopify-csv";
 import {
-  BOX_TYPES, type BoxType, GAMES, japaneseTitle, LANGUAGES, lookupNames, normalizeCardNumber, normalizeSetCode, notCards, readImages, suggestCode,
+  BOX_TYPES, type BoxType, GAMES, isNumberedType, japaneseTitle, LANGUAGES, lookupNames, normalizeCardNumber, normalizeSetCode, notCards, readImages, suggestCode,
   specialProductSchema, toShopifyItem, type SpecialInput, type SpecialProduct,
 } from "@/lib/special-products";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
@@ -60,8 +60,8 @@ const isUrl = (line: string) => /^https?:\/\//.test(line);
 
 type Official = { title: string; code?: string; url: string; release_date: string | null; msrp: string | null; warning: string | null };
 type Candidate = { title: string; url: string; thumbnail: string | null; release_date: string | null; msrp: string | null };
-// 公式サイトの分け方: BOX・カートンはブースターとデッキ、ファイル・その他は「その他」（スリーブ・プレイマットなど）
-const officialCategories = (boxType: string) => (boxType === "file" || boxType === "other" ? "others" : "boosters,decks");
+// 公式サイトの分け方: BOX・カートン・デッキはブースターとデッキ、ファイル・その他・スリーブ・プレイマットは「その他」
+const officialCategories = (boxType: string) => (["file", "other", "sleeve", "playmat"].includes(boxType) ? "others" : "boosters,decks");
 
 export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, words, psaReady, shopifyReady, adminReady = false }: {
   kind: "psa" | "box";
@@ -115,6 +115,30 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   const [fixOpen, setFixOpen] = useState(false);
   // 自動の商品コードが作れない（弾のコードがない）未開封品は、商品コードを上に出して手で入れる
   const manualCode = !isPsa && !suggestCode(form);
+  // スリーブ・プレイマット・デッキ販売は、店の続き番号（SV10-118・PM-18・deck056）の次を商品コードの欄に入れる。違えば書き換えられる。
+  // 種類を変えたら、前の種類で入れた番号は消して取り直す
+  const numbered = !isPsa && isNumberedType(form.box_type);
+  const autoCode = useRef<{ type: string; code: string } | null>(null);
+  useEffect(() => {
+    const auto = autoCode.current;
+    if (auto && form.code === auto.code && auto.type !== form.box_type) {
+      autoCode.current = null;
+      setForm((current) => (current.code === auto.code ? { ...current, code: "" } : current));
+      return;
+    }
+    if (!numbered || form.code) return;
+    let stopped = false;
+    const type = form.box_type;
+    fetch(`/api/special-products/next-code?type=${type}`, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result: { code?: string } | null) => {
+        if (stopped || !result?.code) return;
+        autoCode.current = { type, code: result.code };
+        setForm((current) => (current.code || current.box_type !== type ? current : { ...current, code: result.code! }));
+      })
+      .catch(() => undefined);
+    return () => { stopped = true; };
+  }, [numbered, form.box_type, form.code]);
   const cert = form.cert_number.normalize("NFKC").replace(/\s/g, "");
 
   async function lookup() {
@@ -573,14 +597,9 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             {input("cost", "原価（円）", { inputMode: "numeric" })}
             {!isPsa && input("quantity", "数", { inputMode: "numeric" })}
             {/* 弾のコードがない商品（ファンフェスタセットなど）は商品コードを自動で作れないので、ここで手で入れる（2026-12-24 ユーザー決定） */}
-            {manualCode && input("code", `商品コード${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: "例: ETC-FANFEST2026", disabled: codeLocked })}
+            {manualCode && input("code", `商品コード${codeLocked ? "※書き出したので変えられません" : ""}`, { placeholder: numbered ? "次の番号を取っています…" : "例: ETC-FANFEST2026", disabled: codeLocked })}
+            {manualCode && numbered && !codeLocked && <small className="wide">店の続き番号の次を入れています。おちゃのこの最新版CSVを設定で取り込んでから登録すると、番号がぶつかりません</small>}
             {notCards(form) && input("hs_code", "HSコード", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ・ファイル（プラスチック） 3926.90", inputMode: "decimal" })}
-            {!isPsa && (
-              <label className="shopifyCheck">
-                <input name="shrink" type="checkbox" checked={form.shrink} onChange={(event) => set({ shrink: event.target.checked })} />
-                シュリンク付き
-              </label>
-            )}
             <label className="wide">
               写真
               <textarea name="images" placeholder={isPsa ? "psa-12345678.jpg" : "op18-box.jpg"} value={form.images} onChange={(event) => set({ images: event.target.value })} />

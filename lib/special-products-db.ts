@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { query } from "./db";
-import type { SpecialInput, SpecialProduct } from "./special-products";
+import { NUMBERED_CODES, nextNumberedCode, type NumberedType, type SpecialInput, type SpecialProduct } from "./special-products";
 
 export const COLUMNS = [
   "kind", "code", "game", "language", "name", "name_en", "set_code", "card_number", "features", "cert_number", "grade",
@@ -28,6 +28,17 @@ export async function codeInUse(code: string) {
     [code],
   );
   return Boolean(result.rowCount);
+}
+
+/** スリーブ・プレイマット・デッキ販売の次の商品コード。おちゃのこの商品コード（取り込んだCSV）と CardFlow の商品から数える。読むだけ */
+export async function nextCode(type: NumberedType) {
+  const result = await query<{ code: string }>(
+    `SELECT product_code AS code FROM legacy_product_codes WHERE product_code ILIKE $1
+     UNION ALL SELECT product_code FROM products WHERE product_code ILIKE $1
+     UNION ALL SELECT code FROM special_products WHERE code ILIKE $1`,
+    [NUMBERED_CODES[type].like],
+  );
+  return nextNumberedCode(type, result.rows.map((row) => row.code));
 }
 
 export const fail = (error: string, status: number) => NextResponse.json({ error }, { status });

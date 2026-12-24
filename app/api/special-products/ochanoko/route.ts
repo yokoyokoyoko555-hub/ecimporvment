@@ -40,7 +40,7 @@ export async function POST(request: Request) {
   const products = (await listSpecialProducts(ids)).reverse();
   if (products.length !== new Set(ids).size) return fail("消された商品が入っています。画面を読み込み直してください", 409);
   const unknown = products.find((product) => !ochanokoCategory(product));
-  if (unknown) return fail(`${unknown.code} の種類を選び直してください（おちゃのこのカテゴリが決まりません）`, 400);
+  if (unknown) return fail(`${unknown.code} はおちゃのこのカテゴリが決まっていません（スリーブ・デッキ販売・プレイマットはまだ書き出せません。ほかの種類なら選び直してください）`, 400);
 
   if (part === "csv") {
     const headers = ochanokoHeaders();

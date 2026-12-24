@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { parseCsvRows } from "../lib/legacy-csv";
 import { buildCustomsCsv, buildShopifyCsv, customsFor, DEFAULT_SHOPIFY_SETTINGS } from "../lib/shopify-csv";
 import {
-  japaneseTitle, lookupNames, normalizeSetCode, ochanokoImageNames, ochanokoSubcategory, readImages, specialProductSchema, suggestCode,
-  ownImageIds, toOchanokoValues, toShopifyItem, toSmaregiRow,
+  japaneseTitle, lookupNames, nextNumberedCode, normalizeSetCode, ochanokoImageNames, ochanokoSubcategory, readImages, specialProductSchema, suggestCode,
+  notCards, ochanokoCategory, ownImageIds, smaregiDepartment, toOchanokoValues, toShopifyItem, toSmaregiRow,
 } from "../lib/special-products";
 
 const base = { game: "ワンピースカード", language: "ja", price: 50000, overseas_price: null, cost: null, quantity: 1, weight: null, images: [] };
@@ -43,10 +43,10 @@ test("PSAの英語名・種類・鑑定番号・重さ", () => {
   assert.match(item(psa({ language: "en" })).title, /- English One Piece Card Game$/);
 });
 
-test("BOXの商品名と、シュリンク・言語の違い", () => {
+test("BOXの商品名と言語の違い。シュリンク付き／なしは使わない", () => {
   assert.equal(japaneseTitle(box()), "OP18『神の支配』未開封BOX");
   assert.equal(japaneseTitle(box({ set_code: "OP-01", name: "ROMANCE DAWN" })), "OP01『ROMANCE DAWN』未開封BOX");
-  assert.equal(japaneseTitle(box({ box_type: "case", shrink: false, language: "en" })), "OP18『神の支配』未開封カートン【英語版】【シュリンクなし】");
+  assert.equal(japaneseTitle(box({ box_type: "case", shrink: false, language: "en" })), "OP18『神の支配』未開封カートン【英語版】");
   const result = item(box());
   assert.equal(result.title, "The Dominance of God OP-18 Booster Box - Japanese One Piece Card Game");
   assert.deepEqual([result.kind, result.qty], ["box", 12]);
@@ -55,8 +55,8 @@ test("BOXの商品名と、シュリンク・言語の違い", () => {
   const photos = ["https://example.com/a.jpg", "https://example.com/b.jpg"];
   assert.deepEqual([item(box({ images: photos })).images, item(box({ images: photos })).warnings], [photos, []]);
   const other = box({ shrink: false, language: "en", box_type: "case" });
-  assert.equal(item(other).title, "The Dominance of God OP-18 Booster Case (No Shrink Wrap) - English One Piece Card Game");
-  assert.equal(suggestCode(other), "CTN-OP18-EN-NS");
+  assert.equal(item(other).title, "The Dominance of God OP-18 Booster Case - English One Piece Card Game");
+  assert.equal(suggestCode(other), "CTN-OP18-EN");
   // 部門IDは種類で決まる: BOX・カートン 16、ファイル 17、その他 20
   assert.deepEqual(["box", "case", "file", "other"].map((type) => toSmaregiRow(box({ box_type: type as "box" }))[1]), ["16", "16", "17", "20"]);
   const file = box({ code: "FILE-OP18", box_type: "file", name: "9ポケットファイル", name_en: "9-Pocket Binder" });
@@ -130,7 +130,7 @@ test("おちゃのこ用（任意）: カテゴリ・サブカテゴリ・写真
     [{ url: "https://torecabinks.ocnk.net/data/torecabinks/product/op18%20box.jpg", name: "op18 box.jpg", upload: false },
       { url: "https://example.com/a.png", name: "box-op18-2.jpg", upload: true }]);
   assert.equal(toOchanokoValues(saved(box({ box_type: "file", code: "FILE-X" })))["カテゴリ"], "ファイル");
-  // 説明はおちゃのこの今のページと同じ形。PSA は弾と商品名を出し、鑑定番号は出さない。ファイルは決まるまで空
+  // 説明はおちゃのこの今のページと同じ形。PSA は弾と商品名を出し、鑑定番号は出さない。未開封品はどの種類も同じ文
   assert.match(String(sealed["説明"]), /<span class='product-attention-text bold'>OP18『神の支配』未開封BOX<\/span><br \/>の販売となります。/);
   assert.match(String(sealed["説明"]), /状態は<span class='product-attention-text font-red'>新品商品<\/span>/);
   assert.match(String(sealed["説明"]), /本商品はゆうパックのみの配送となります/);
@@ -144,7 +144,12 @@ test("おちゃのこ用（任意）: カテゴリ・サブカテゴリ・写真
   assert.match(psaDescription, /15,000円以上購入でゆうパケット送料無料/);
   assert.doesNotMatch(psaDescription, /12345678|[\r\n]/);
   assert.match(String(toOchanokoValues(saved(psa({ card_number: "P-001" })))["説明"]), /<br \/><br \/>プロモ<br \/>/);
-  assert.equal(toOchanokoValues(saved(box({ box_type: "file", code: "FILE-X" })))["説明"], "");
+  // ファイルは今のファイルのページと同じ（弾・商品名、状態 A、ゆうパケット一律250円）
+  const fileDescription = String(toOchanokoValues(saved(box({ box_type: "file", code: "FILE-X", name: "ファイル" })))["説明"]);
+  assert.match(fileDescription, /神の支配<br \/>ファイル【OP-18】<\/div>/);
+  assert.match(fileDescription, /状態は<span class='product-attention-text font-red'>A<\/span>/);
+  assert.match(fileDescription, /一律250円.*10,000円以上購入で送料無料/);
+  assert.match(String(toOchanokoValues(saved(box({ box_type: "other", code: "ETC-X" })))["説明"]), /ゆうパックのみ/);
   // 弾がわからなければゲームの名前
   assert.equal(ochanokoSubcategory({ kind: "box", game: "ポケモンカード", set_code: "", card_number: "" }), "ポケモンカード");
   assert.equal(ochanokoSubcategory({ kind: "psa", game: "ワンピースカード", set_code: "", card_number: "EB04-001" }).endsWith("EB-04"), true);
@@ -174,4 +179,29 @@ test("消した商品の写真: CardFlow が持っている写真の ID だけ�
     "https://www.onepiece-cardgame.com/images/x.jpg",
     "https://cf.example/api/psa-images/short.jpg",
   ]), { psa: [a], product: [b] });
+});
+
+test("スリーブ・デッキ販売・プレイマット: 部門・HSコード。おちゃのこのカテゴリは決まるまで空", () => {
+  const sleeve = box({ box_type: "sleeve", code: "SV10-118", name: "オフィシャルカードスリーブ 17", set_code: "", hs_code: "3926.90" });
+  const playmat = box({ box_type: "playmat", code: "PM-18", name: "プレイマット", set_code: "" });
+  const deck = box({ box_type: "deck", code: "deck056", name: "赤紫ルフィ", set_code: "" });
+  assert.deepEqual([smaregiDepartment(sleeve), smaregiDepartment(playmat), smaregiDepartment(deck)], ["9", "9", "6"]);
+  assert.deepEqual([notCards(sleeve), notCards(playmat), notCards(deck)], [true, true, false]);
+  assert.deepEqual([ochanokoCategory(sleeve), ochanokoCategory(deck), ochanokoCategory(playmat)], ["", "", ""]);
+  assert.equal(japaneseTitle(deck), "赤紫ルフィ");
+  assert.equal(toOchanokoValues(saved(deck))["説明"], "");
+});
+
+test("スリーブ SV10・プレイマット PM・デッキ販売 deck の続き番号と、スリーブの商品名", () => {
+  assert.equal(nextNumberedCode("sleeve", ["SV10-1", "SV10-117", "SV10-95-2", "SV10-P25", "SV70-E1", "sv10-9"]), "SV10-118");
+  assert.equal(nextNumberedCode("playmat", ["PM-01", "PM-17", "NPM01-1"]), "PM-18");
+  assert.equal(nextNumberedCode("deck", ["deck033", "deck055", "deck055-04", "DECK-OP18"]), "deck056");
+  assert.equal(nextNumberedCode("playmat", []), "PM-01");
+  // デッキ販売だけ小文字のまま、ほかは大文字にそろえる
+  assert.equal(box({ box_type: "deck", code: "DECK056", set_code: "" }).code, "deck056");
+  assert.equal(box({ box_type: "sleeve", code: "sv10-118", set_code: "" }).code, "SV10-118");
+  assert.equal(suggestCode(box({ box_type: "sleeve", set_code: "OP-18" })), "");
+  const sleeve = box({ box_type: "sleeve", code: "SV10-33", set_code: "", name: "オフィシャルカードスリーブ9 ユースタス・キッド", hs_code: "3926.90" });
+  assert.equal(japaneseTitle(sleeve), "【10枚】オフィシャルカードスリーブ9 ユースタス・キッド【スリーブ】【33】");
+  assert.equal(japaneseTitle({ ...sleeve, code: "SV10-P3" }), "【10枚】オフィシャルカードスリーブ9 ユースタス・キッド【スリーブ】【P3】");
 });

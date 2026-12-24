@@ -7,15 +7,17 @@ import { DEFAULT_TRANSLATIONS } from "./shopify-translations";
 // PSA 鑑定品と未開封 BOX。スマレジと Shopify に同じ商品コードで登録する。おちゃのこにも出すときは任意で CSV を書き出す
 
 export const LANGUAGES = { ja: "日本語版", en: "英語版", zh: "中国版", ko: "韓国版" } as const;
-export const BOX_TYPES = { box: "BOX", case: "カートン", file: "ファイル", other: "その他" } as const;
+// スリーブ・デッキ販売・プレイマットは 2026-12-24 追加。デッキ販売は店で組んだデッキ（未開封ではない）
+export const BOX_TYPES = { box: "BOX", case: "カートン", file: "ファイル", other: "その他", sleeve: "スリーブ", deck: "デッキ販売", playmat: "プレイマット" } as const;
 export type BoxType = keyof typeof BOX_TYPES;
-// 未開封の画面。BOX・カートン・ファイル・その他を1つの「未開封品」の画面で扱い、種類は登録のときに選ぶ
+// 未開封の画面。BOX・カートン・ファイル・その他・スリーブ・デッキ販売・プレイマットを1つの「未開封品」の画面で扱い、種類は登録のときに選ぶ
 export const SEALED_SECTIONS = {
-  sealed: { path: "/sealed", title: "未開封品", types: ["box", "case", "file", "other"] },
+  sealed: { path: "/sealed", title: "未開封品", types: ["box", "case", "file", "other", "sleeve", "deck", "playmat"] },
 } as const satisfies Record<string, { path: string; title: string; types: readonly BoxType[] }>;
 export type SealedSection = keyof typeof SEALED_SECTIONS;
-// スマレジの部門ID（2026-12-15 決定）。PSA 19、未開封BOX 16（カートンも）、未開封ファイル 17、その他未開封品 20
-const SMAREGI_DEPARTMENTS = { psa: "19", box: "16", case: "16", file: "17", other: "20" } as const;
+// スマレジの部門ID（2026-12-15 決定）。PSA 19、未開封BOX 16（カートンも）、未開封ファイル 17、その他未開封品 20。
+// 2026-12-24 追加: スリーブ・プレイマットはサプライ 9、デッキ販売はデッキ 6
+const SMAREGI_DEPARTMENTS = { psa: "19", box: "16", case: "16", file: "17", other: "20", sleeve: "9", playmat: "9", deck: "6" } as const;
 export const GAMES = [
   "ワンピースカード", "ポケモンカード", "ドラゴンボール", "デジモンカードゲーム", "遊戯王",
   "ディズニー・ロルカナ", "ハリー・ポッター カードゲーム", "ハイキュー!!バボカ!!BREAK", "Xross Stars",
@@ -24,6 +26,29 @@ export const GAMES = [
 const ENGLISH_LANGUAGES = { ja: "Japanese", en: "English", zh: "Chinese", ko: "Korean" } as const;
 const CODE_PREFIX = { box: "BOX", case: "CTN", file: "FILE", other: "ETC" } as const;
 
+/**
+ * 店で前から使っている続き番号の商品コード（2026-12-24 ユーザー確認）。
+ * スリーブ SV10-118（10枚売り）、プレイマット PM-18、デッキ販売 deck056（小文字。番号の商品は deck055-03 の形）。
+ * 次の番号は、おちゃのこの商品コード（設定で取り込んだ最新版CSV）と CardFlow の商品のうち一番大きい番号の次
+ */
+export const NUMBERED_CODES = {
+  sleeve: { like: "SV10-%", pattern: /^SV10-(\d+)(?:-\d+)?$/i, format: (n: number) => `SV10-${n}` },
+  playmat: { like: "PM-%", pattern: /^PM-(\d+)$/i, format: (n: number) => `PM-${String(n).padStart(2, "0")}` },
+  deck: { like: "deck%", pattern: /^deck(\d+)(?:-\d+)?$/i, format: (n: number) => `deck${String(n).padStart(3, "0")}` },
+} as const;
+export type NumberedType = keyof typeof NUMBERED_CODES;
+export const isNumberedType = (value: string): value is NumberedType => value in NUMBERED_CODES;
+
+/** 今あるコードのうち、一番大きい番号の次のコード */
+export function nextNumberedCode(type: NumberedType, codes: string[]) {
+  const rule = NUMBERED_CODES[type];
+  const last = Math.max(0, ...codes.map((code) => Number(code.trim().match(rule.pattern)?.[1] ?? 0)));
+  return rule.format(last + 1);
+}
+
+/** 商品コードをそろえる。デッキ販売（deck056）だけ前からの決まりで小文字、ほかは大文字 */
+export const normalizeProductCode = (value: string) => (/^deck\d/i.test(value) ? value.toLowerCase() : value.toUpperCase());
+
 const text = (max: number) => z.string().trim().max(max).default("");
 const yen = z.number().int().max(100_000_000);
 
@@ -31,7 +56,7 @@ const yen = z.number().int().max(100_000_000);
 export const specialProductSchema = z
   .object({
     kind: z.enum(["psa", "box"]),
-    code: z.string().trim().toUpperCase().min(1, "商品コードを入力してください（弾のコードがない商品は、自分で決めて入れます）").regex(/^[A-Z0-9][A-Z0-9-]{0,19}$/, "商品コードは半角の英数字とハイフンで、20文字までです"),
+    code: z.string().trim().overwrite(normalizeProductCode).min(1, "商品コードを入力してください（弾のコードがない商品は、自分で決めて入れます）").regex(/^(?:[A-Z0-9][A-Z0-9-]{0,19}|deck[0-9-]{1,16})$/, "商品コードは半角の英数字とハイフンで、20文字までです"),
     game: z.enum(GAMES),
     language: z.enum(["ja", "en", "zh", "ko"]),
     name: text(100),
@@ -41,7 +66,8 @@ export const specialProductSchema = z
     features: text(100),
     cert_number: text(12),
     grade: text(4),
-    box_type: z.enum(["", "box", "case", "file", "other"]).default(""),
+    box_type: z.enum(["", "box", "case", "file", "other", "sleeve", "deck", "playmat"]).default(""),
+    // シュリンク付き／なしは使わない（2026-12-24 ユーザー決定）。列は残すが、名前・コード・英語の状態には使わない
     shrink: z.boolean().default(true),
     title_ja: text(85),
     title_en: text(255),
@@ -50,7 +76,7 @@ export const specialProductSchema = z
     cost: yen.nonnegative().nullable(),
     quantity: z.number().int().min(0).max(9999),
     weight: z.number().int().positive().max(100_000).nullable(),
-    // ファイル・その他だけ使う（BOX・カートン・PSA はカードの 9504.40）
+    // カードではない未開封品（ファイル・その他・スリーブ・プレイマット）だけ使う（BOX・カートン・デッキ・PSA はカードの 9504.40）
     hs_code: z.string().trim().regex(/^(\d{4}(\.\d{2}){0,2})?$/, "HSコードは 3926.90 のように、数字4桁（と .2桁）で入れてください").default(""),
     images: z.array(z.url({ protocol: /^https$/, error: "写真は、おちゃのこの画像のファイル名（例: psa-1.jpg）か https:// で始まるURLを1行に1つ入れてください" }).max(1000).refine((url) => !/\.ocnk\.net\/admin\//.test(url), "おちゃのこの管理画面のURLは使えません。画像のファイル名を入れてください")).max(20),
   })
@@ -65,7 +91,7 @@ export const specialProductSchema = z
       if (value.quantity > 1) fail("PSAは1枚ずつ別の商品にするので、数は1までです");
     } else {
       if (!value.name) fail("名前を入力してください");
-      if (!value.box_type) fail("BOX・カートン・ファイル・その他のどれかを選んでください");
+      if (!value.box_type) fail("種類（BOX・カートン・ファイルなど）を選んでください");
     }
     if (japaneseTitle(value).length > 85) fail("商品名が長すぎます（85文字まで）");
   });
@@ -79,7 +105,7 @@ export type SpecialProduct = SpecialInput & {
   updated_at: string;
 };
 // 商品名と商品コードを決める項目。入力の途中でも使う
-type Draft = Pick<SpecialInput, "kind" | "game" | "language" | "name" | "set_code" | "card_number" | "features" | "cert_number" | "grade" | "box_type" | "shrink" | "title_ja">;
+type Draft = Pick<SpecialInput, "kind" | "code" | "game" | "language" | "name" | "set_code" | "card_number" | "features" | "cert_number" | "grade" | "box_type" | "shrink" | "title_ja">;
 
 /** 「op01」「OP-1」などを「OP-01」にそろえる */
 export function normalizeSetCode(value: string) {
@@ -96,14 +122,15 @@ export const readImages = (value: string) =>
 export const normalizeCardNumber = (value: string) => normalizeWord(value).toUpperCase();
 
 /** 商品コードの案。決まらないときは空 */
-export function suggestCode(value: Pick<Draft, "kind" | "cert_number" | "box_type" | "set_code" | "language" | "shrink">) {
+export function suggestCode(value: Pick<Draft, "kind" | "cert_number" | "box_type" | "set_code" | "language">) {
   if (value.kind === "psa") return value.cert_number ? `PSA-${value.cert_number}` : "";
+  // スリーブ・プレイマット・デッキ販売は続き番号（データベースから次の番号を取る）
+  if (!value.box_type || isNumberedType(value.box_type)) return "";
   const set = value.set_code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
   if (!set || !value.box_type) return "";
   return [
-    CODE_PREFIX[value.box_type], set,
+    CODE_PREFIX[value.box_type as keyof typeof CODE_PREFIX], set,
     value.language === "ja" ? "" : value.language.toUpperCase(),
-    value.shrink ? "" : "NS",
   ].filter(Boolean).join("-");
 }
 
@@ -128,14 +155,18 @@ export function japaneseTitle(value: Draft) {
   const language = value.language === "ja" ? "" : mark(LANGUAGES[value.language]);
   if (value.kind === "psa")
     return `${mark(`PSA${value.grade}`)}${value.name}${mark(value.features)}${mark(value.card_number)}${language}`;
-  const shrink = value.shrink ? "" : "【シュリンクなし】";
   // BOX・カートンは「OP01『ROMANCE DAWN』未開封BOX」（弾のコードはハイフンなし）。2026-12-24 ユーザー決定
   if (value.box_type === "box" || value.box_type === "case") {
     const set = value.set_code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-    return `${set}${value.name ? `『${value.name}』` : ""}未開封${BOX_TYPES[value.box_type]}${language}${shrink}`;
+    return `${set}${value.name ? `『${value.name}』` : ""}未開封${BOX_TYPES[value.box_type]}${language}`;
+  }
+  // スリーブは今の店の形「【10枚】オフィシャルカードスリーブ9 ユースタス・キッド【スリーブ】【33】」。最後の番号は商品コード SV10-33 の番号
+  if (value.box_type === "sleeve") {
+    const number = value.code.match(/^SV\d+-([A-Z]*\d+)/i)?.[1];
+    return `【10枚】${value.name}【スリーブ】${mark(number ?? "")}${language}`;
   }
   // ファイル・その他は名前のまま（名前に「ファイル」などを入れる）
-  return `${value.name}${mark(value.set_code)}${language}${shrink}`;
+  return `${value.name}${mark(value.set_code)}${language}`;
 }
 
 /** BOX の英語の商品名。PSA は Shopify の変換（公式の英語名と辞書）に任せる */
@@ -144,7 +175,7 @@ function boxTitle(value: SpecialInput) {
     ? `${series(value.set_code)[1]} ${value.box_type === "case" ? "Case" : "Box"}`.trim() : "";
   const version = ENGLISH_LANGUAGES[value.language];
   return [
-    value.name_en || value.name, value.set_code, label, value.shrink ? "" : "(No Shrink Wrap)",
+    value.name_en || value.name, value.set_code, label,
     `- ${version}`, DEFAULT_TRANSLATIONS[value.game],
   ].filter(Boolean).join(" ");
 }
@@ -162,7 +193,7 @@ export function toShopifyItem(value: SpecialProduct, settings: ShopifySettings, 
     "鑑定番号": value.cert_number,
     "メイン写真": value.images[0] ?? "",
     ...Object.fromEntries(value.images.slice(1).map((url, index) => [`サブ写真${index + 1}`, url])),
-    "英語の状態": value.shrink ? "Factory sealed, unopened" : "Unopened, without shrink wrap",
+    "英語の状態": value.box_type === "deck" ? "Complete deck assembled by our store" : "Factory sealed, unopened",
   };
   const [item] = convertToShopify(
     [row],
@@ -197,9 +228,9 @@ export function toShopifyItem(value: SpecialProduct, settings: ShopifySettings, 
   return item;
 }
 
-/** カードではない未開封品（ファイル・その他）。HS コードは商品ごとに入れる */
+/** カードではない未開封品（ファイル・その他・スリーブ・プレイマット）。HS コードは商品ごとに入れる */
 export const notCards = (value: Pick<SpecialInput, "kind" | "box_type">) =>
-  value.kind === "box" && (value.box_type === "file" || value.box_type === "other");
+  value.kind === "box" && ["file", "other", "sleeve", "playmat"].includes(value.box_type);
 
 // CP932 にない形の記号を、同じ見た目のものに置きかえる
 export const toSjisText = (value: string) =>
@@ -213,8 +244,11 @@ export const smaregiDepartment = (value: Pick<SpecialInput, "kind" | "box_type">
 export const toSmaregiRow = (value: SpecialInput) =>
   ["", smaregiDepartment(value), value.code, toSjisText(japaneseTitle(value)), value.cost === null ? "" : String(value.cost), String(value.price), "0"];
 
-// おちゃのこのカテゴリ（2026-12-18 決定: 新しく作る）。サブカテゴリは弾（国内のカードと同じ「名前 OP-09」の形）
-export const OCHANOKO_CATEGORIES = { psa: "PSA鑑定品", box: "未開封BOX", case: "未開封カートン", file: "ファイル", other: "その他未開封品" } as const;
+// おちゃのこのカテゴリ（2026-12-18 決定: 新しく作る）。サブカテゴリは弾（国内のカードと同じ「名前 OP-09」の形）。
+// スリーブ・デッキ販売・プレイマットのカテゴリは、ユーザーが後で決める（決まるまで、おちゃのこ用には書き出せない）
+export const OCHANOKO_CATEGORIES: Record<"psa" | BoxType, string> = {
+  psa: "PSA鑑定品", box: "未開封BOX", case: "未開封カートン", file: "ファイル", other: "その他未開封品", sleeve: "", deck: "", playmat: "",
+};
 
 export const ochanokoCategory = (value: Pick<SpecialInput, "kind" | "box_type">) =>
   value.kind === "psa" ? OCHANOKO_CATEGORIES.psa : value.box_type ? OCHANOKO_CATEGORIES[value.box_type] : "";
@@ -273,8 +307,9 @@ function descriptionSetName(value: Pick<SpecialInput, "game" | "card_number">, s
 /**
  * おちゃのこの商品説明（HTML）。今おちゃのこに出しているページと同じ形（2026-12-24 ユーザー指定）。
  * - PSA: 併売のお断り・弾・商品名、PSA鑑定済み商品、15,000円以上でゆうパケット送料無料。鑑定番号は出さない
- * - 未開封BOX・カートン: 商品名の販売、新品商品、ゆうパックのみ
- * 「説明：改行をBRタグに置換」がどちらでも同じに見えるよう、改行を入れずに1行で出す。ファイル・その他は文面が決まるまで空
+ * - 未開封BOX・カートン・その他: 商品名の販売、新品商品、ゆうパックのみ
+ * - ファイル: 弾・商品名、状態 A、ゆうパケット一律250円・10,000円以上で送料無料
+ * 「説明：改行をBRタグに置換」がどちらでも同じに見えるよう、改行を入れずに1行で出す
  */
 export function ochanokoDescription(value: Pick<SpecialInput, "kind" | "box_type" | "game" | "card_number">, title: string, subcategory = "") {
   if (value.kind === "psa") {
@@ -292,7 +327,23 @@ export function ochanokoDescription(value: Pick<SpecialInput, "kind" | "box_type
       ].join("")),
     ].join("")}</div>`;
   }
-  if (value.kind !== "box" || (value.box_type !== "box" && value.box_type !== "case")) return "";
+  if (value.kind !== "box") return "";
+  // ファイルは、今おちゃのこに出しているファイルのページと同じ形（状態 A・ゆうパケット）
+  if (value.box_type === "file") {
+    const setName = descriptionSetName(value, subcategory);
+    return `<div class='product-info'>${[
+      section("商品詳細", `${setName ? `${escapeHtml(setName)}<br />` : ""}${escapeHtml(title)}`),
+      section("状態に関して", `この商品の状態は<span class='product-attention-text font-red'>A</span>になります。<br />${CONDITION_LINK}`),
+      section("発送方法・送料に関して", [
+        "ゆうパケットで発送の場合は<span class='product-attention-text font-red'>一律250円</span>になります。<br />",
+        "<span class='product-attention-text font-red'>10,000円以上購入で送料無料</span><br />",
+        `${SHIPPING_LINK}<br />`,
+        "入金確認から<span class='product-attention-text font-red'>24時間</span>以内に発送いたします。",
+      ].join("")),
+    ].join("")}</div>`;
+  }
+  // スリーブ・デッキ販売・プレイマットは文面が決まるまで空
+  if (value.box_type !== "box" && value.box_type !== "case" && value.box_type !== "other") return "";
   return `<div class='product-info'>${[
     section("商品詳細", `<span class='product-attention-text bold'>${escapeHtml(title)}</span><br />の販売となります。`, false),
     section("状態に関して", `この商品の状態は<span class='product-attention-text font-red'>新品商品</span>になります。<br />${CONDITION_LINK}`),
