@@ -23,23 +23,29 @@ export function aiConfig(env: Record<string, string | undefined> = process.env) 
   return { key, model, size: IMAGE_SIZES.has(size) ? size : DEFAULT_IMAGE_SIZE, ready: Boolean(key) };
 }
 
+// 見本は、これまでのトレカビンクスのバナー（OP-18「神の支配」・スタートデッキ「砂漠の王女と海賊たち」）。
+// 左に題名、右端にパッケージ、右下に発売日の札を型が重ねるので、そこを空けさせる
 const PATTERN_MOOD: Record<BannerPattern, string> = {
-  booster: "a new booster pack release: dramatic, powerful and premium",
-  starter: "a new starter deck release: bold, energetic and welcoming",
-  youtube: "a YouTube video announcement: lively and eye-catching",
+  booster:
+    "a new booster pack release. Make it dramatic and intense: the main character large and close-up, reaching or striking toward the viewer, with sweeping brush strokes and motion trails around them",
+  starter:
+    "a new starter deck release. If the image has several characters, keep them all, standing side by side in a row from the center to the right, like a team line-up, larger toward the right",
+  youtube: "a YouTube video announcement. Make it lively and eye-catching, with the character large and expressive",
 };
 
 /** AI に渡す指示。キャラクターは描き直させず、背景と演出だけを作らせる */
 export function buildPrompt(pattern: BannerPattern, note = "") {
   const extra = note.trim().slice(0, MAX_AI_NOTE);
   return [
-    `Turn the attached official key visual into the artwork for a wide web shop banner announcing ${PATTERN_MOOD[pattern]}.`,
+    `Turn the attached official key visual into the artwork for a wide trading card game shop banner announcing ${PATTERN_MOOD[pattern]}.`,
     "Keep every character from the attached image exactly as drawn: same face, pose, outfit, colors and line art. Do not redraw, replace or add characters.",
-    "Place the main character large on the right half of the image. It may be cropped by the frame for impact.",
-    "Restyle and extend only the background and effects: deep red and black tones, ink splashes, speed lines, glowing light and particles, like a premium trading card game advertisement.",
-    "Keep the left 45% of the image darker and calmer so white and gold text can be placed there later.",
+    "Composition: the characters fill the center and right of the image, very large, cropped by the frame where needed, like the official card game advertisements.",
+    "Background: take the main colors from the attached key visual and push them stronger (for example deep crimson and black, or deep violet and indigo). Add big swirling energy brush strokes, glowing rim light behind the characters, faint large circular emblem or compass-like patterns, grunge and scratched ink textures, floating sparks and particles, and a dark vignette at the edges.",
+    "Keep the left 35% of the image calmer and darker, with only background texture and no faces, so a large title can be placed there later.",
+    "Keep the far right 15% and the bottom right corner free of faces and important details, because a product package and a release date label will be placed there later.",
     "Keep all important content inside the middle horizontal band; the top and bottom 15% will be cropped.",
-    "Do not draw any text, letters, numbers, logos, watermarks, frames, buttons or product packages.",
+    "Rich, high contrast, sharp, premium anime illustration finish.",
+    "Do not draw any text, letters, numbers, logos, watermarks, frames, buttons, cards or product packages.",
     extra ? `Additional request from the shop staff: ${extra}` : "",
   ]
     .filter(Boolean)

@@ -6,10 +6,12 @@ test("AI への指示: 文字・ロゴを描かせず、キャラクターを描
   const prompt = buildPrompt("booster", "もっと赤く" + "あ".repeat(400));
   assert.match(prompt, /Do not draw any text, letters, numbers, logos/);
   assert.match(prompt, /Do not redraw, replace or add characters/);
-  assert.match(prompt, /left 45%/);
+  assert.match(prompt, /left 35%/);
   assert.match(prompt, /Additional request from the shop staff: もっと赤く/);
   assert.ok(prompt.length < 2000);
   assert.doesNotMatch(buildPrompt("starter"), /Additional request/);
+  assert.match(buildPrompt("starter"), /side by side in a row/);
+  assert.match(prompt, /far right 15%/);
 });
 
 test("送る中身: 指示と絵を input に、大きさと縦横を response_format に入れる", () => {

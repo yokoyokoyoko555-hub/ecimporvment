@@ -5,8 +5,6 @@ import { cardLayout, type BannerPattern, type BannerTexts } from "./banner";
 const FONT = '"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic","YuGothic","Meiryo",sans-serif';
 const BASE_WIDTH = 1080;
 const BASE_HEIGHT = 420;
-const TEXT_LEFT = 44;
-const TEXT_WIDTH = 500;
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -163,79 +161,23 @@ function outlinedText(ctx: Ctx, text: string, x: number, y: number, fill: string
   ctx.fillText(text, x, y);
 }
 
-function drawTexts(ctx: Ctx, texts: BannerTexts) {
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "left";
-
-  if (texts.game) {
-    ctx.font = `800 19px ${FONT}`;
-    ctx.fillStyle = "#f6d998";
-    ctx.fillText(texts.game.split("").join(" "), TEXT_LEFT, 170);
-  }
-
-  const title = texts.title.trim();
-  const white = ctx.createLinearGradient(0, 180, 0, 290);
-  white.addColorStop(0, "#ffffff");
-  white.addColorStop(1, "#ffe6b0");
-  // 1行で 40px 以上にできれば1行、できなければ2行に分ける
-  const oneLine = fitFont(ctx, title, 64, 40, TEXT_WIDTH);
-  const fitsOneLine = ctx.measureText(title).width <= TEXT_WIDTH;
-  if (fitsOneLine || !splitTitle(title)) {
-    ctx.font = `900 ${fitsOneLine ? oneLine : fitFont(ctx, title, 40, 22, TEXT_WIDTH)}px ${FONT}`;
-    outlinedText(ctx, title, TEXT_LEFT, 246, white);
-  } else {
-    const [first, second] = splitTitle(title)!;
-    const size = Math.min(fitFont(ctx, first, 48, 26, TEXT_WIDTH), fitFont(ctx, second, 48, 26, TEXT_WIDTH));
-    ctx.font = `900 ${size}px ${FONT}`;
-    outlinedText(ctx, first, TEXT_LEFT, 222, white, "#1c0000", 7);
-    outlinedText(ctx, second, TEXT_LEFT, 222 + size * 1.15, white, "#1c0000", 7);
-  }
-
-  if (texts.code) {
-    const gold = ctx.createLinearGradient(0, 270, 0, 316);
-    gold.addColorStop(0, "#fff3c4");
-    gold.addColorStop(1, "#e0a32c");
-    ctx.font = `italic 900 44px ${FONT}`;
-    outlinedText(ctx, texts.code, TEXT_LEFT, 318, gold, "#1c0000", 7);
-  }
-
-  if (texts.badge) {
-    ctx.font = `900 30px ${FONT}`;
-    const size = fitFont(ctx, texts.badge, 30, 18, 420);
-    const width = ctx.measureText(texts.badge).width + 56;
-    const top = 340;
-    const height = 54;
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.5)";
-    ctx.shadowBlur = 14;
-    const fill = ctx.createLinearGradient(0, top, 0, top + height);
-    fill.addColorStop(0, "#ffe9a6");
-    fill.addColorStop(0.5, "#f5c24a");
-    fill.addColorStop(1, "#c98a12");
-    roundedRect(ctx, TEXT_LEFT, top, width, height, height / 2);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.restore();
-    ctx.font = `900 ${size}px ${FONT}`;
-    ctx.fillStyle = "#5a0a0c";
-    ctx.textBaseline = "middle";
-    ctx.fillText(texts.badge, TEXT_LEFT + 28, top + height / 2 + 1);
-    ctx.textBaseline = "alphabetic";
-  }
+/** 弾の公式ロゴ（題名の代わり）を、枠に収まる大きさで真ん中ぞろえに置き、下端の y を返す */
+export function fitTitleLogo(natural: { width: number; height: number }, centerX: number, top: number, maxWidth: number, maxHeight: number) {
+  const scale = Math.min(maxWidth / natural.width, maxHeight / natural.height);
+  const width = natural.width * scale;
+  const height = natural.height * scale;
+  return { x: centerX - width / 2, y: top, width, height, bottom: top + height };
 }
 
-function drawPack(ctx: Ctx, pack: HTMLImageElement | null) {
-  if (!pack) return;
-  // パッケージの画像を右下に、縦 360 に合わせて置く
-  const height = 360;
-  const width = Math.min(260, (pack.naturalWidth / pack.naturalHeight) * height);
-  const drawHeight = (pack.naturalHeight / pack.naturalWidth) * width;
+function drawTitleLogo(ctx: Ctx, logo: HTMLImageElement, centerX: number, top: number, maxWidth: number, maxHeight: number) {
+  const box = fitTitleLogo({ width: logo.naturalWidth, height: logo.naturalHeight }, centerX, top, maxWidth, maxHeight);
   ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.6)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 10;
-  ctx.drawImage(pack, BASE_WIDTH - width - 30, BASE_HEIGHT - drawHeight - 26, width, drawHeight);
+  ctx.shadowColor = "rgba(0,0,0,0.7)";
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 4;
+  ctx.drawImage(logo, box.x, box.y, box.width, box.height);
   ctx.restore();
+  return box.bottom;
 }
 
 /** YouTube の告知: 左に絵とカード・大きい文字、右に白地の「再生」の案内 */
@@ -300,11 +242,11 @@ function drawYoutube(ctx: Ctx, texts: BannerTexts, cards: (HTMLImageElement | nu
   ctx.textAlign = "left";
 }
 
-/** AI で作った絵の型: 絵を全面に敷き、左に飾り文字の題名、右下に発売日の札を重ねる（見本: 別の AI で作った OP-18 のバナー） */
+/** AI で作った絵の型: 絵を全面に敷き、左に飾り文字の題名（公式ロゴがあればロゴ）、右下に発売日の札を重ねる（見本: 別の AI で作った OP-18 のバナー） */
 const AI_TEXT_CENTER = 300;
 const AI_TEXT_WIDTH = 520;
 
-function drawAiTexts(ctx: Ctx, texts: BannerTexts) {
+function drawAiTexts(ctx: Ctx, texts: BannerTexts, titleLogo: HTMLImageElement | null = null) {
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   if (texts.game) {
@@ -320,7 +262,9 @@ function drawAiTexts(ctx: Ctx, texts: BannerTexts) {
   const title = texts.title.trim();
   // 題名の最後の行の下端（コードはその下に置く）
   let bottom = 150;
-  if (title) {
+  if (titleLogo) {
+    bottom = drawTitleLogo(ctx, titleLogo, AI_TEXT_CENTER, 118, AI_TEXT_WIDTH, 200);
+  } else if (title) {
     const lines = (() => {
       const size = fitFont(ctx, title, 104, 56, AI_TEXT_WIDTH);
       if (ctx.measureText(title).width <= AI_TEXT_WIDTH || !splitTitle(title)) return { lines: [title], size: ctx.measureText(title).width <= AI_TEXT_WIDTH ? size : fitFont(ctx, title, 56, 26, AI_TEXT_WIDTH) };
@@ -443,16 +387,16 @@ function drawAiBanner(ctx: Ctx, texts: BannerTexts, images: BannerImages) {
   if (images.cards.some(Boolean)) drawCards(ctx, images.cards, 760, 200, 250, 215);
   drawAiPack(ctx, images.pack);
   drawLogo(ctx, images.logo);
-  drawAiTexts(ctx, texts);
+  drawAiTexts(ctx, texts, images.titleLogo ?? null);
 }
-
-export type BannerStyle = "classic" | "ai";
 
 export type BannerImages = {
   cards: (HTMLImageElement | null)[];
   logo: HTMLImageElement | null;
   art: HTMLImageElement | null;
   pack: HTMLImageElement | null;
+  /** 弾の公式ロゴ（あれば題名の文字の代わりに置く） */
+  titleLogo?: HTMLImageElement | null;
 };
 
 export function drawBanner(
@@ -461,7 +405,6 @@ export function drawBanner(
   pattern: BannerPattern,
   texts: BannerTexts,
   images: BannerImages,
-  style: BannerStyle = "classic",
 ) {
   canvas.width = size.width;
   canvas.height = size.height;
@@ -469,18 +412,8 @@ export function drawBanner(
   if (!ctx) return;
   ctx.save();
   ctx.scale(size.width / BASE_WIDTH, size.height / BASE_HEIGHT);
-  if (style === "ai" && pattern !== "youtube") {
-    drawAiBanner(ctx, texts, images);
-  } else if (pattern === "youtube") {
-    drawYoutube(ctx, texts, images.cards, images.logo, images.art);
-  } else {
-    drawBackground(ctx, images.art);
-    // パッケージがあるときは、カードを少し左に寄せる
-    if (images.pack) drawCards(ctx, images.cards, 640, 230, 290, 222);
-    else drawCards(ctx, images.cards);
-    drawPack(ctx, images.pack);
-    drawLogo(ctx, images.logo);
-    drawTexts(ctx, texts);
-  }
+  // 型は2つ: YouTube の告知と、絵を全面に敷く型（ブースター・スターター。絵は AI で作ったものか、入れたキービジュアル）
+  if (pattern === "youtube") drawYoutube(ctx, texts, images.cards, images.logo, images.art);
+  else drawAiBanner(ctx, texts, images);
   ctx.restore();
 }

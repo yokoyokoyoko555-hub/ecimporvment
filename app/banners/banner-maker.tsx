@@ -51,13 +51,13 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
   const [releaseDate, setReleaseDate] = useState("");
   const [art, setArt] = useState<HTMLImageElement | null>(null);
   const [artFile, setArtFile] = useState<File | null>(null);
-  // AI で作った絵。useAi のときは、この絵を全面に敷く型（文字は飾り文字）で描く
+  // AI で作った絵。あればこれを、なければ入れたキービジュアルを全面に敷く
   const [aiArt, setAiArt] = useState<HTMLImageElement | null>(null);
-  const [useAi, setUseAi] = useState(false);
   const [aiCards, setAiCards] = useState(false);
   const [aiNote, setAiNote] = useState("");
   const [generating, setGenerating] = useState(false);
   const [pack, setPack] = useState<HTMLImageElement | null>(null);
+  const [titleLogo, setTitleLogo] = useState<HTMLImageElement | null>(null);
   const [batchId, setBatchId] = useState(initialBatch);
   const [batch, setBatch] = useState<BatchInfo | null>(null);
   const [cards, setCards] = useState<BannerCard[]>([]);
@@ -123,15 +123,15 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
       for (const target of TARGETS) {
         const canvas = canvases.current[target];
         if (!canvas) continue;
-        if (useAi && aiArt)
-          drawBanner(canvas, BANNER_SIZES[target], pattern, texts[target], { ...images, cards: aiCards ? images.cards : [], art: aiArt, pack }, "ai");
-        else drawBanner(canvas, BANNER_SIZES[target], pattern, texts[target], { ...images, art, pack });
+        // YouTube の告知はカードを並べる型。ほかは「カードも並べる」にしたときだけ並べる
+        const cardsShown = pattern === "youtube" || aiCards ? images.cards : [];
+        drawBanner(canvas, BANNER_SIZES[target], pattern, texts[target], { ...images, cards: cardsShown, art: aiArt ?? art, pack, titleLogo });
       }
     };
     draw();
     // 字の形（フォント）が後から読み込まれたら描き直す
     document.fonts?.ready.then(draw);
-  }, [texts, images, pattern, art, pack, useAi, aiArt, aiCards]);
+  }, [texts, images, pattern, art, pack, titleLogo, aiArt, aiCards]);
 
   // 入れた絵（キービジュアル）から、AI でバナーの絵を作る（1回押すごとに Gemini を1回使う）
   const generate = async () => {
@@ -151,7 +151,6 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
       const image = await loadImage(URL.createObjectURL(await response.blob()));
       if (!image) throw new Error("作った絵を読めませんでした");
       setAiArt(image);
-      setUseAi(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "絵を作れませんでした");
     } finally {
@@ -246,6 +245,12 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
           </label>
           {pattern !== "youtube" && (
             <label className="bannerField">
+              <span>弾の公式ロゴ（入れると、題名の文字の代わりにロゴを置きます。背景が透明な PNG がきれいです）</span>
+              <input type="file" accept="image/*" onChange={async (event) => setTitleLogo(await loadFile(event.target.files?.[0]))} />
+            </label>
+          )}
+          {pattern !== "youtube" && (
+            <label className="bannerField">
               <span>パッケージの画像（右下に置きます）</span>
               <input type="file" accept="image/*" onChange={async (event) => setPack(await loadFile(event.target.files?.[0]))} />
             </label>
@@ -263,13 +268,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
                 <button type="button" className="button" disabled={!artFile || generating} onClick={() => void generate()}>
                   {generating ? "作っています…（1分ほど）" : aiArt ? "AIで絵を作り直す" : "AIで絵を作る"}
                 </button>
-                {aiArt && (
-                  <label className="bannerCheck">
-                    <input type="checkbox" checked={useAi} onChange={(event) => setUseAi(event.target.checked)} />
-                    AI の絵を使う
-                  </label>
-                )}
-                {aiArt && useAi && (
+                {pattern !== "youtube" && (
                   <label className="bannerCheck">
                     <input type="checkbox" checked={aiCards} onChange={(event) => setAiCards(event.target.checked)} />
                     カードも並べる
@@ -325,7 +324,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
           <div key={target} className="panel bannerPreview">
             <div className="panelHeader">
               <h2>{BANNER_SIZES[target].label}</h2>
-              <button type="button" className="button" disabled={!texts || (!picked.length && !(useAi && aiArt))} onClick={() => download(target)}>
+              <button type="button" className="button" disabled={!texts} onClick={() => download(target)}>
                 JPG で保存
               </button>
             </div>

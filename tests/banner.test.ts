@@ -10,7 +10,7 @@ import {
   releaseBadge,
   type BannerCard,
 } from "../lib/banner";
-import { splitTitle } from "../lib/banner-draw";
+import { fitTitleLogo, splitTitle } from "../lib/banner-draw";
 
 const card = (cardNumber: string, rarity: string, isParallel = false, hasImage = true): BannerCard => ({
   id: `${cardNumber}-${rarity}-${isParallel}`,
@@ -83,4 +83,15 @@ test("ファイル名と、長い名前の2行分け", () => {
   assert.equal(bannerFileName("ST-37_starter", "ochanoko"), "ST-37_starter_ochanoko.jpg");
   assert.equal(bannerFileName("", "shopify"), "banner_shopify.jpg");
   assert.deepEqual(splitTitle("砂漠の王女と海賊たち"), ["砂漠の王女と", "海賊たち"]);
+});
+
+test("弾の公式ロゴ: 横長は幅に、縦長は高さに合わせ、真ん中ぞろえで置く", () => {
+  const wide = fitTitleLogo({ width: 1000, height: 200 }, 300, 118, 520, 200);
+  assert.equal(wide.width, 520);
+  assert.equal(wide.height, 104);
+  assert.equal(wide.x, 40);
+  assert.equal(wide.bottom, 222);
+  const tall = fitTitleLogo({ width: 400, height: 400 }, 300, 118, 520, 200);
+  assert.equal(tall.height, 200);
+  assert.equal(tall.x, 200);
 });
