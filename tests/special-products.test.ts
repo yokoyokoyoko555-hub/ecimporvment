@@ -117,7 +117,7 @@ test("おちゃのこ用（任意）: カテゴリ・サブカテゴリ・写真
   const values = toOchanokoValues({ ...saved(psa({ images: [own, own.replace("eeb5", "aaaa")] })), id: "42" });
   assert.equal(values["型番/品番"], "PSA-12345678");
   assert.equal(values["カテゴリ"], "鑑定品");
-  assert.equal(values["サブカテゴリ"], "新たなる皇帝 OP-09");
+  assert.equal(values["サブカテゴリ"], "PSA");
   assert.equal(values["商品名"], "【PSA10】モンキー・D・ルフィ【スーパーパラレル】【OP09-119】");
   assert.deepEqual([values["メイン写真"], values["サブ写真1"]], ["psa-42.jpg", "psa-42-2.jpg"]);
   assert.equal(values["在庫数"], 1);

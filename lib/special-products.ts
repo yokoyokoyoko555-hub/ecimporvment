@@ -259,9 +259,10 @@ export type ExistingOchanoko = OchanokoPlace & { name: string; description: stri
 export type ExistingOchanokoByType = Partial<Record<NumberedType, ExistingOchanoko>>;
 
 // おちゃのこのカテゴリ（2026-12-24 ユーザー決定）。
-// PSA は「鑑定品」（サブカテゴリは弾）、BOX・カートン・ファイルは「未開封品」の BOX・カートン・ファイル、
+// PSA は「鑑定品」のサブカテゴリ「PSA」（2026-12-25 決定）、BOX・カートン・ファイルは「未開封品」の BOX・カートン・ファイル、
 // その他は1つずつ入れる、スリーブ・デッキ販売・プレイマットは今おちゃのこにある同じ種類の商品と同じ
 export const PSA_OCHANOKO_CATEGORY = "鑑定品";
+export const PSA_OCHANOKO_SUBCATEGORY = "PSA";
 const SEALED_PLACES = {
   box: { category: "未開封品", subcategory: "BOX" },
   case: { category: "未開封品", subcategory: "カートン" },
@@ -271,9 +272,9 @@ const SEALED_PLACES = {
 /** おちゃのこのカテゴリとサブカテゴリ。決まらなければ空 */
 export function ochanokoPlace(
   value: Pick<SpecialInput, "kind" | "box_type" | "game" | "set_code" | "card_number" | "ochanoko_category" | "ochanoko_subcategory">,
-  officialNames: Record<string, string> = {}, existing: ExistingOchanokoByType = {},
+  existing: ExistingOchanokoByType = {},
 ): OchanokoPlace {
-  if (value.kind === "psa") return { category: PSA_OCHANOKO_CATEGORY, subcategory: ochanokoSubcategory(value, officialNames) };
+  if (value.kind === "psa") return { category: PSA_OCHANOKO_CATEGORY, subcategory: PSA_OCHANOKO_SUBCATEGORY };
   if (value.box_type === "other") return { category: value.ochanoko_category, subcategory: value.ochanoko_subcategory };
   if (isNumberedType(value.box_type)) {
     const found = existing[value.box_type];
@@ -397,7 +398,7 @@ export function toOchanokoValues(
   value: SpecialProduct, officialNames: Record<string, string> = {}, existing: ExistingOchanokoByType = {},
 ): Record<string, string | number> {
   const title = japaneseTitle(value);
-  const place = ochanokoPlace(value, officialNames, existing);
+  const place = ochanokoPlace(value, existing);
   // 説明に出す弾の名前は、カテゴリによらず弾から作る
   const setSubcategory = ochanokoSubcategory(value, officialNames);
   const names = ochanokoImageNames(value).map((image) => image.name);

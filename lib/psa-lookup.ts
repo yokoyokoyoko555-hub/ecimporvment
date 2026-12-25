@@ -3,7 +3,7 @@ import { lookupPsaCert, lookupPsaImages, PsaError, type PsaLabel } from "./psa";
 import { maskPsaImage } from "./psa-image";
 import { toProductSetInput } from "./shopify-api";
 import { AUTO_SETTINGS } from "./shopify-convert-api";
-import { GAMES, japaneseTitle, LANGUAGES, lookupNames, ochanokoSubcategory, smaregiDepartment, toShopifyItem, type SpecialInput, type SpecialProduct } from "./special-products";
+import { GAMES, japaneseTitle, LANGUAGES, lookupNames, PSA_OCHANOKO_SUBCATEGORY, smaregiDepartment, toShopifyItem, type SpecialInput, type SpecialProduct } from "./special-products";
 
 // PSA の鑑定番号から、登録に使う形（日本語名・英語名・ぼかした写真・Shopify の商品）を作る。
 // 画面（/special-products の「PSAで調べる」）と、admin の買取画面から呼ぶ窓口（/api/psa/lookup-for-admin）で同じ処理を使う。
@@ -115,7 +115,7 @@ export async function lookupPsaForAdmin(
     cert: input.cert, code: product.code, department_id: Number(smaregiDepartment(product)),
     name_ja: product.name, title_ja: japaneseTitle(product), title_en: item.title,
     grade: product.grade, game: product.game, language: LANGUAGES[product.language], card_number: product.card_number,
-    ochanoko_subcategory: ochanokoSubcategory(product),
+    ochanoko_subcategory: PSA_OCHANOKO_SUBCATEGORY,
     images,
     shopify_register: canShopify,
     ...(canShopify ? { shopify_product_input: productInput } : { shopify_skip: item.skip || item.warnings.join("、") || "確認が必要" }),

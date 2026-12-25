@@ -36,7 +36,7 @@ export function toAdminProduct(
   const department = Number(smaregiDepartment(product));
   if (!department) return "種類を選び直してください（スマレジの部門IDが決まりません）";
   // admin の商品マスタのカテゴリは、おちゃのこと同じにする（デッキ販売の見分けにも使われる）
-  const place = ochanokoPlace(product, {}, existing);
+  const place = ochanokoPlace(product, existing);
   if (!place.category) return isNumberedType(product.box_type)
     ? "同じ種類の既存の商品が見つからず、カテゴリが決まりません。設定で、おちゃのこの最新版CSVを取り込んでください"
     : "おちゃのこのカテゴリを入力してください";

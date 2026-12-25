@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   const existing = await existingOchanokoFor(products);
   const noExisting = products.find((product) => isNumberedType(product.box_type) && !existing[product.box_type]);
   if (noExisting) return fail(`${noExisting.code} と同じ種類の既存の商品（説明とカテゴリのあるもの）が見つかりません。設定で、おちゃのこの最新版CSVを取り込んでください`, 400);
-  const unknown = products.find((product) => !ochanokoPlace(product, {}, existing).category);
+  const unknown = products.find((product) => !ochanokoPlace(product, existing).category);
   if (unknown) return fail(`${unknown.code} はおちゃのこのカテゴリが決まっていません（「その他」は、商品を開いてカテゴリとサブカテゴリを入れてください）`, 400);
 
   if (part === "csv") {

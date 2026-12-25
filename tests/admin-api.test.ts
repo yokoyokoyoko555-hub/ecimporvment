@@ -19,7 +19,7 @@ test("admin に送る形: スマレジの商品名・部門は「スマレジ用
   if (typeof built === "string") return;
   assert.equal(built.code, "PSA-12345678");
   assert.ok(built.department_id > 0);
-  assert.deepEqual([built.price, built.cost, built.quantity, built.category], [50000, 30000, 1, "鑑定品"]);
+  assert.deepEqual([built.price, built.cost, built.quantity, built.category, built.sub_category], [50000, 30000, 1, "鑑定品", "PSA"]);
   assert.equal(built.shopify.register, true);
   assert.deepEqual(built.shopify.product_set_input?.variants[0].inventoryQuantities, []);
   assert.equal(built.shopify.product_set_input?.variants[0].sku, "PSA-12345678");

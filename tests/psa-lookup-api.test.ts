@@ -4,7 +4,6 @@ import { validApiToken } from "../lib/shopify-convert-api";
 import { isPublicPath } from "../lib/auth-rules";
 import { PsaError } from "../lib/psa";
 import { adminErrorFor, lookupPsaForAdmin, opaqueId, type SavePsaImage } from "../lib/psa-lookup";
-import { ochanokoSubcategory } from "../lib/special-products";
 
 // admin の買取画面から呼ぶ PSA の検索（POST /api/psa/lookup-for-admin）。PSA・写真・DB は差し替える（本物にはつながない）
 
@@ -72,8 +71,7 @@ test("調べると、日本語名・英語名・ぼかした写真の URL・Shop
   assert.equal(result.language, "日本語版");
   assert.equal(result.card_number, "OP09-119");
   // おちゃのこのサブカテゴリ（CSV の「サブカテゴリ」と同じ作り方）
-  assert.equal(result.ochanoko_subcategory, ochanokoSubcategory({ kind: "psa", game: "ワンピースカード", set_code: "", card_number: "OP09-119" }));
-  assert.equal(result.ochanoko_subcategory, "新たなる皇帝 OP-09");
+  assert.equal(result.ochanoko_subcategory, "PSA");
   assert.match(result.title_ja, /^【PSA10】.*【パラレル】【OP09-119】$/);
   assert.match(result.title_en, /PSA 10/);
   assert.deepEqual(result.images, [
