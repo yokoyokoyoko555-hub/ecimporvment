@@ -555,7 +555,8 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                 <label>
                   種類
                   <select name="box_type" value={form.box_type} onChange={(event) => set({ box_type: event.target.value as Form["box_type"] })}>
-                    {boxTypes.map((value) => <option key={value} value={value}>{BOX_TYPES[value]}</option>)}
+                    {/* 「その他」はもう選べない。前に「その他」で登録した商品を直すときだけ出す */}
+                    {[...boxTypes, ...(boxTypes.includes(form.box_type as BoxType) || !form.box_type ? [] : [form.box_type as BoxType])].map((value) => <option key={value} value={value}>{BOX_TYPES[value]}</option>)}
                   </select>
                 </label>
               )}

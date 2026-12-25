@@ -1,5 +1,5 @@
 import { pool, query } from "@/lib/db";
-import { SEALED_SECTIONS, type SealedSection } from "@/lib/special-products";
+import { LEGACY_BOX_TYPES, SEALED_SECTIONS, type SealedSection } from "@/lib/special-products";
 import { listSpecialProducts } from "@/lib/special-products-db";
 import { adminReady } from "@/lib/admin-api";
 import { shopifyReady } from "@/lib/shopify-api";
@@ -7,9 +7,9 @@ import { SpecialProducts } from "./special-products";
 import "../shopify/shopify.css";
 import "./special-products.css";
 
-/** 「PSA」と「未開封品」（BOX・カートン・ファイル・その他）の画面。どれも同じ表（special_products）を使う */
+/** 「PSA」と「未開封品」（BOX・カートン・ファイル・スリーブ・デッキ販売・プレイマット）の画面。どれも同じ表（special_products）を使う */
 export async function SpecialPage({ kind, section = "sealed" }: { kind: "psa" | "box"; section?: SealedSection }) {
-  const types: readonly string[] = SEALED_SECTIONS[section].types;
+  const types: readonly string[] = [...SEALED_SECTIONS[section].types, ...LEGACY_BOX_TYPES];
   const words: Record<string, string> = {};
   if (pool)
     for (const row of (await query<{ ja: string; en: string }>("SELECT ja,en FROM shopify_translations")).rows) words[row.ja] = row.en;

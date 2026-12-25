@@ -12,8 +12,11 @@ export const BOX_TYPES = { box: "BOX", case: "カートン", file: "ファイル
 export type BoxType = keyof typeof BOX_TYPES;
 // 未開封の画面。BOX・カートン・ファイル・その他・スリーブ・デッキ販売・プレイマットを1つの「未開封品」の画面で扱い、種類は登録のときに選ぶ
 export const SEALED_SECTIONS = {
-  sealed: { path: "/sealed", title: "未開封品", types: ["box", "case", "file", "other", "sleeve", "deck", "playmat"] },
+  // 「その他」は新しくは選べない（2026-12-26 ユーザー決定）。前に登録した「その他」の商品は一覧に出し、そのまま直せる（LEGACY_BOX_TYPES）
+  sealed: { path: "/sealed", title: "未開封品", types: ["box", "case", "file", "sleeve", "deck", "playmat"] },
 } as const satisfies Record<string, { path: string; title: string; types: readonly BoxType[] }>;
+/** もう選べないが、前に登録した商品にはある種類 */
+export const LEGACY_BOX_TYPES: readonly BoxType[] = ["other"];
 export type SealedSection = keyof typeof SEALED_SECTIONS;
 // スマレジの部門ID（2026-12-15 決定）。PSA 19、未開封BOX 16（カートンも）、未開封ファイル 17、その他未開封品 20。
 // 2026-12-24 追加: スリーブ・プレイマットはサプライ 9、デッキ販売はデッキ 6
