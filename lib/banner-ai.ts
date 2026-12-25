@@ -2,15 +2,15 @@ import { MAX_AI_NOTE, type BannerPattern } from "./banner";
 
 export { MAX_AI_NOTE };
 
-// バナーの絵を Google Gemini（Nano Banana）で作る。文字は AI に描かせず、CardFlow の型が上に重ねる
-// （AI に文字を描かせると、日本語が崩れたり発売日を間違えたりするため）。
+// バナーを Google Gemini（Nano Banana）で作る。キービジュアル・弾の公式ロゴ・パッケージ・店のロゴを渡して全体を組ませる。
+// 発売日だけは AI に描かせず、CardFlow が文字で重ねる（AI は日付を間違えることがあるため）。
 // 鍵は GEMINI_API_KEY。版は GEMINI_IMAGE_MODEL（なければ DEFAULT_MODEL）、大きさは GEMINI_IMAGE_SIZE（1K・2K・4K）
 
 export const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
 export const GEMINI_API_REVISION = "2026-05-20";
 export const DEFAULT_MODEL = "gemini-nano-banana-3";
 export const DEFAULT_IMAGE_SIZE = "2K";
-// バナー（2160×840 = 約 2.57:1）より縦長に作って、真ん中の帯を切り出す
+// バナー（2160×840 = 約 2.57:1）より縦長の 16:9 で作って、真ん中の帯を切り出す（21:9 が使えるかは資料で確かめられていない）
 export const AI_ASPECT_RATIO = "16:9";
 export const MAX_AI_INPUT_BYTES = 10 * 1024 * 1024;
 
@@ -24,28 +24,46 @@ export function aiConfig(env: Record<string, string | undefined> = process.env) 
 }
 
 // 見本は、これまでのトレカビンクスのバナー（OP-18「神の支配」・スタートデッキ「砂漠の王女と海賊たち」）。
-// 左に題名、右端にパッケージ、右下に発売日の札を型が重ねるので、そこを空けさせる
+// AI に、キービジュアル・弾の公式ロゴ・パッケージ・店のロゴ（どれも背景を抜いたもの）を渡し、バナー全体を作らせる。
+// 画面が上に重ねるのは発売日の札（文字）だけ（おちゃのこは日本語、Shopify は英語で、日付を間違えないように）
 const PATTERN_MOOD: Record<BannerPattern, string> = {
   booster:
     "a new booster pack release. Make it dramatic and intense: the main character large and close-up, reaching or striking toward the viewer, with sweeping brush strokes and motion trails around them",
   starter:
-    "a new starter deck release. If the image has several characters, keep them all, standing side by side in a row from the center to the right, like a team line-up, larger toward the right",
+    "a new starter deck release. If the key visual has several characters, keep them all, standing side by side in a row from the center to the right, like a team line-up, larger toward the right",
   youtube: "a YouTube video announcement. Make it lively and eye-catching, with the character large and expressive",
 };
 
-/** AI に渡す指示。キャラクターは描き直させず、背景と演出だけを作らせる */
-export function buildPrompt(pattern: BannerPattern, note = "") {
-  const extra = note.trim().slice(0, MAX_AI_NOTE);
+/** AI に渡す画像の役目（この順で送る） */
+export const AI_IMAGE_ROLES = ["keyVisual", "titleLogo", "package", "shopLogo"] as const;
+export type AiImageRole = (typeof AI_IMAGE_ROLES)[number];
+
+const ROLE_GUIDE: Record<AiImageRole, string> = {
+  keyVisual:
+    "the official key visual. Use its characters exactly as drawn: same face, pose, outfit, colors and line art. Do not redraw, replace or add characters. They fill the center and right of the banner, very large, cropped by the frame where needed.",
+  titleLogo:
+    "the official title logo of the set, with a transparent background. Place it large on the left side, vertically centered, exactly as given: do not redraw, retype, recolor or distort its letters, and put no box or plate behind it.",
+  package:
+    "the product package, with a transparent background. Place it on the right edge, upright, exactly as given, with a soft shadow and no white box behind it. It may overlap the characters slightly.",
+  shopLogo: "the shop logo. Place it small in the top-left corner, exactly as given, without changing it.",
+};
+
+export type PromptOptions = { roles: AiImageRole[]; heading?: string; code?: string; note?: string };
+
+/** AI に渡す指示。画像は roles の順に添える */
+export function buildPrompt(pattern: BannerPattern, options: PromptOptions) {
+  const extra = (options.note ?? "").trim().slice(0, MAX_AI_NOTE);
+  const heading = (options.heading ?? "").trim().slice(0, 40);
+  const code = (options.code ?? "").trim().slice(0, 20);
+  const words = [heading && `"${heading}" in small white letters just above the title logo`, code && `"${code}" in bold italic silver letters just below the title logo`].filter(Boolean);
   return [
-    `Turn the attached official key visual into the artwork for a wide trading card game shop banner announcing ${PATTERN_MOOD[pattern]}.`,
-    "Keep every character from the attached image exactly as drawn: same face, pose, outfit, colors and line art. Do not redraw, replace or add characters.",
-    "Composition: the characters fill the center and right of the image, very large, cropped by the frame where needed, like the official card game advertisements.",
-    "Background: take the main colors from the attached key visual and push them stronger (for example deep crimson and black, or deep violet and indigo). Add big swirling energy brush strokes, glowing rim light behind the characters, faint large circular emblem or compass-like patterns, grunge and scratched ink textures, floating sparks and particles, and a dark vignette at the edges.",
-    "Keep the left 35% of the image calmer and darker, with only background texture and no faces, so a large title can be placed there later.",
-    "Keep the far right 15% and the bottom right corner free of faces and important details, because a product package and a release date label will be placed there later.",
-    "Keep all important content inside the middle horizontal band; the top and bottom 15% will be cropped.",
-    "Rich, high contrast, sharp, premium anime illustration finish.",
-    "Do not draw any text, letters, numbers, logos, watermarks, frames, buttons, cards or product packages.",
+    `Design a complete wide web shop banner for a trading card game store, announcing ${PATTERN_MOOD[pattern]}.`,
+    ...options.roles.map((role, index) => `Image ${index + 1} is ${ROLE_GUIDE[role]}`),
+    "Background: match the colors of the key visual and push them stronger (deep and rich, like the official card game advertisements). Add big swirling energy brush strokes, glowing rim light behind the characters, faint large circular emblem patterns, grunge and scratched ink textures, floating sparks and particles, and a dark vignette at the edges.",
+    words.length ? `Text: draw only ${words.join(", and ")}. Spell them exactly. Do not draw any other text, letters, numbers or dates.` : "Do not draw any text, letters, numbers or dates other than what is inside the given logos.",
+    "The top and bottom 16% of the image will be cropped away: put every logo, the text, the package and all faces inside the middle horizontal band, and fill the cropped areas only with background.",
+    "Inside that middle band, keep its bottom-right corner (the right 32% of the width and the bottom 28% of the band) free of logos, text and faces, because a release date label will be placed there later.",
+    "Rich, high contrast, sharp, premium anime illustration finish. No frames, buttons, watermarks or trading cards.",
     extra ? `Additional request from the shop staff: ${extra}` : "",
   ]
     .filter(Boolean)
@@ -53,13 +71,10 @@ export function buildPrompt(pattern: BannerPattern, note = "") {
 }
 
 /** Interactions API に送る中身 */
-export function requestBody(model: string, prompt: string, image: { mimeType: string; base64: string }, size = DEFAULT_IMAGE_SIZE) {
+export function requestBody(model: string, prompt: string, images: { mimeType: string; base64: string }[], size = DEFAULT_IMAGE_SIZE) {
   return {
     model,
-    input: [
-      { type: "text", text: prompt },
-      { type: "image", mime_type: image.mimeType, data: image.base64 },
-    ],
+    input: [{ type: "text", text: prompt }, ...images.map((image) => ({ type: "image", mime_type: image.mimeType, data: image.base64 }))],
     response_format: { type: "image", aspect_ratio: AI_ASPECT_RATIO, image_size: size },
   };
 }
@@ -114,18 +129,22 @@ export class BannerAiError extends Error {
   }
 }
 
-/** 絵を作る（サーバーで動く） */
+/** 絵を作る（サーバーで動く）。images の先頭はキービジュアル */
 export async function generateBannerArt(
-  input: { bytes: Uint8Array; mimeType: string; pattern: BannerPattern; note?: string },
+  input: { images: { role: AiImageRole; bytes: Uint8Array; mimeType: string }[]; pattern: BannerPattern; heading?: string; code?: string; note?: string },
   fetcher: typeof fetch = fetch,
   env: Record<string, string | undefined> = process.env,
 ) {
   const config = aiConfig(env);
   if (!config.ready) throw new BannerAiError("Gemini の鍵（GEMINI_API_KEY）が設定されていません", 503);
-  const body = requestBody(config.model, buildPrompt(input.pattern, input.note), {
-    mimeType: input.mimeType,
-    base64: Buffer.from(input.bytes).toString("base64"),
-  }, config.size);
+  const images = AI_IMAGE_ROLES.flatMap((role) => input.images.filter((image) => image.role === role));
+  const prompt = buildPrompt(input.pattern, { roles: images.map((image) => image.role), heading: input.heading, code: input.code, note: input.note });
+  const body = requestBody(
+    config.model,
+    prompt,
+    images.map((image) => ({ mimeType: image.mimeType, base64: Buffer.from(image.bytes).toString("base64") })),
+    config.size,
+  );
   let response: Response;
   try {
     response = await fetcher(GEMINI_ENDPOINT, {

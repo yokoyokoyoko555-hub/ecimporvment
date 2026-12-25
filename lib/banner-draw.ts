@@ -161,25 +161,6 @@ function outlinedText(ctx: Ctx, text: string, x: number, y: number, fill: string
   ctx.fillText(text, x, y);
 }
 
-/** 弾の公式ロゴ（題名の代わり）を、枠に収まる大きさで真ん中ぞろえに置き、下端の y を返す */
-export function fitTitleLogo(natural: { width: number; height: number }, centerX: number, top: number, maxWidth: number, maxHeight: number) {
-  const scale = Math.min(maxWidth / natural.width, maxHeight / natural.height);
-  const width = natural.width * scale;
-  const height = natural.height * scale;
-  return { x: centerX - width / 2, y: top, width, height, bottom: top + height };
-}
-
-function drawTitleLogo(ctx: Ctx, logo: HTMLImageElement, centerX: number, top: number, maxWidth: number, maxHeight: number) {
-  const box = fitTitleLogo({ width: logo.naturalWidth, height: logo.naturalHeight }, centerX, top, maxWidth, maxHeight);
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.7)";
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 4;
-  ctx.drawImage(logo, box.x, box.y, box.width, box.height);
-  ctx.restore();
-  return box.bottom;
-}
-
 /** YouTube の告知: 左に絵とカード・大きい文字、右に白地の「再生」の案内 */
 function drawYoutube(ctx: Ctx, texts: BannerTexts, cards: (HTMLImageElement | null)[], logo: HTMLImageElement | null, art: HTMLImageElement | null) {
   const panelX = 760;
@@ -242,79 +223,18 @@ function drawYoutube(ctx: Ctx, texts: BannerTexts, cards: (HTMLImageElement | nu
   ctx.textAlign = "left";
 }
 
-/** AI で作った絵の型: 絵を全面に敷き、左に飾り文字の題名（公式ロゴがあればロゴ）、右下に発売日の札を重ねる（見本: 別の AI で作った OP-18 のバナー） */
-const AI_TEXT_CENTER = 300;
-const AI_TEXT_WIDTH = 520;
-
-function drawAiTexts(ctx: Ctx, texts: BannerTexts, titleLogo: HTMLImageElement | null = null) {
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  if (texts.game) {
-    ctx.save();
-    ctx.font = `700 ${fitFont(ctx, texts.game, 22, 14, AI_TEXT_WIDTH, 700)}px ${FONT}`;
-    ctx.shadowColor = "rgba(0,0,0,0.8)";
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(texts.game, AI_TEXT_CENTER, 104);
-    ctx.restore();
+/** AI で作ったバナー: 絵をそのまま全面に敷き、右下に発売日の札（文字）だけを重ねる。
+ * 絵がまだなければキービジュアルを敷く（下見。保存は AI の絵ができてから） */
+function drawAiBanner(ctx: Ctx, texts: BannerTexts, art: HTMLImageElement | null) {
+  if (art) drawCover(ctx, art, 0, 0, BASE_WIDTH, BASE_HEIGHT);
+  else {
+    ctx.fillStyle = "#1a0002";
+    ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
   }
+  drawDateBadge(ctx, texts);
+}
 
-  const title = texts.title.trim();
-  // 題名の最後の行の下端（コードはその下に置く）
-  let bottom = 150;
-  if (titleLogo) {
-    bottom = drawTitleLogo(ctx, titleLogo, AI_TEXT_CENTER, 118, AI_TEXT_WIDTH, 200);
-  } else if (title) {
-    const lines = (() => {
-      const size = fitFont(ctx, title, 104, 56, AI_TEXT_WIDTH);
-      if (ctx.measureText(title).width <= AI_TEXT_WIDTH || !splitTitle(title)) return { lines: [title], size: ctx.measureText(title).width <= AI_TEXT_WIDTH ? size : fitFont(ctx, title, 56, 26, AI_TEXT_WIDTH) };
-      const [first, second] = splitTitle(title)!;
-      return { lines: [first, second], size: Math.min(fitFont(ctx, first, 70, 30, AI_TEXT_WIDTH), fitFont(ctx, second, 70, 30, AI_TEXT_WIDTH)) };
-    })();
-    ctx.font = `900 ${lines.size}px ${FONT}`;
-    const baseY = 128 + lines.size * 0.9;
-    lines.lines.forEach((line, index) => {
-      const y = baseY + index * lines.size * 1.08;
-      bottom = y + lines.size * 0.12;
-      const red = ctx.createLinearGradient(0, y - lines.size, 0, y);
-      red.addColorStop(0, "#ff5a4e");
-      red.addColorStop(0.45, "#e0141b");
-      red.addColorStop(1, "#6e0006");
-      ctx.save();
-      ctx.lineJoin = "round";
-      // 外側の黒い縁と影 → 白い縁 → 赤の文字
-      ctx.shadowColor = "rgba(0,0,0,0.85)";
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetY = 6;
-      ctx.lineWidth = lines.size * 0.26;
-      ctx.strokeStyle = "#0b0000";
-      ctx.strokeText(line, AI_TEXT_CENTER, y);
-      ctx.restore();
-      ctx.lineJoin = "round";
-      ctx.lineWidth = lines.size * 0.12;
-      ctx.strokeStyle = "#ffffff";
-      ctx.strokeText(line, AI_TEXT_CENTER, y);
-      ctx.fillStyle = red;
-      ctx.fillText(line, AI_TEXT_CENTER, y);
-    });
-  }
-
-  if (texts.code) {
-    const codeSize = fitFont(ctx, texts.code, 60, 30, AI_TEXT_WIDTH);
-    const codeY = Math.min(BASE_HEIGHT - 28, bottom + 14 + codeSize * 0.88);
-    const silver = ctx.createLinearGradient(0, codeY - codeSize, 0, codeY);
-    silver.addColorStop(0, "#ffffff");
-    silver.addColorStop(0.5, "#d6d6d6");
-    silver.addColorStop(1, "#8c8c8c");
-    ctx.font = `italic 900 ${codeSize}px ${FONT}`;
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.8)";
-    ctx.shadowBlur = 12;
-    outlinedText(ctx, texts.code, AI_TEXT_CENTER, codeY, silver, "#0b0000", 9);
-    ctx.restore();
-  }
-  ctx.textAlign = "left";
-
+function drawDateBadge(ctx: Ctx, texts: BannerTexts) {
   if (texts.badge) {
     // 右下の、斜めに切った黒い札（金の縁）
     ctx.font = `900 ${fitFont(ctx, texts.badge, 36, 18, 400)}px ${FONT}`;
@@ -358,45 +278,10 @@ function drawAiTexts(ctx: Ctx, texts: BannerTexts, titleLogo: HTMLImageElement |
   }
 }
 
-function drawAiPack(ctx: Ctx, pack: HTMLImageElement | null) {
-  if (!pack) return;
-  // パッケージは右上に（右下は発売日の札）
-  const height = 300;
-  const width = Math.min(220, (pack.naturalWidth / pack.naturalHeight) * height);
-  const drawHeight = (pack.naturalHeight / pack.naturalWidth) * width;
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.7)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 10;
-  ctx.drawImage(pack, BASE_WIDTH - width - 36, 20, width, drawHeight);
-  ctx.restore();
-}
-
-function drawAiBanner(ctx: Ctx, texts: BannerTexts, images: BannerImages) {
-  if (images.art) drawCover(ctx, images.art, 0, 0, BASE_WIDTH, BASE_HEIGHT);
-  else {
-    ctx.fillStyle = "#1a0002";
-    ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
-  }
-  // 文字の側を少し暗くする（AI には左を暗めに作るよう頼んである）
-  const shade = ctx.createLinearGradient(0, 0, 620, 0);
-  shade.addColorStop(0, "rgba(12,0,0,0.6)");
-  shade.addColorStop(1, "rgba(12,0,0,0)");
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, 620, BASE_HEIGHT);
-  if (images.cards.some(Boolean)) drawCards(ctx, images.cards, 760, 200, 250, 215);
-  drawAiPack(ctx, images.pack);
-  drawLogo(ctx, images.logo);
-  drawAiTexts(ctx, texts, images.titleLogo ?? null);
-}
-
 export type BannerImages = {
   cards: (HTMLImageElement | null)[];
   logo: HTMLImageElement | null;
   art: HTMLImageElement | null;
-  pack: HTMLImageElement | null;
-  /** 弾の公式ロゴ（あれば題名の文字の代わりに置く） */
-  titleLogo?: HTMLImageElement | null;
 };
 
 export function drawBanner(
@@ -412,8 +297,8 @@ export function drawBanner(
   if (!ctx) return;
   ctx.save();
   ctx.scale(size.width / BASE_WIDTH, size.height / BASE_HEIGHT);
-  // 型は2つ: YouTube の告知と、絵を全面に敷く型（ブースター・スターター。絵は AI で作ったものか、入れたキービジュアル）
+  // 型は2つ: YouTube の告知と、AI で作った絵を全面に敷く型（ブースター・スターター）
   if (pattern === "youtube") drawYoutube(ctx, texts, images.cards, images.logo, images.art);
-  else drawAiBanner(ctx, texts, images);
+  else drawAiBanner(ctx, texts, images.art);
   ctx.restore();
 }

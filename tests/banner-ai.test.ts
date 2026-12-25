@@ -2,21 +2,39 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { aiConfig, buildPrompt, extractImage, generateBannerArt, requestBody, BannerAiError, GEMINI_ENDPOINT } from "../lib/banner-ai";
 
-test("AI への指示: 文字・ロゴを描かせず、キャラクターを描き直させない。追加の指示は長さを切って足す", () => {
-  const prompt = buildPrompt("booster", "もっと赤く" + "あ".repeat(400));
-  assert.match(prompt, /Do not draw any text, letters, numbers, logos/);
+test("AI への指示: 画像を順に説明し、ロゴ・キャラクターは描き直させない。描く文字は見出しとコードだけ、発売日は描かせない", () => {
+  const prompt = buildPrompt("booster", {
+    roles: ["keyVisual", "titleLogo", "package", "shopLogo"],
+    heading: "ONE PIECE CARD GAME",
+    code: "OP-18",
+    note: "もっと赤く" + "あ".repeat(400),
+  });
+  assert.match(prompt, /Image 1 is the official key visual/);
+  assert.match(prompt, /Image 2 is the official title logo/);
+  assert.match(prompt, /Image 3 is the product package/);
+  assert.match(prompt, /Image 4 is the shop logo/);
   assert.match(prompt, /Do not redraw, replace or add characters/);
-  assert.match(prompt, /left 35%/);
+  assert.match(prompt, /match the colors of the key visual/);
+  assert.match(prompt, /"ONE PIECE CARD GAME" in small white letters/);
+  assert.match(prompt, /"OP-18" in bold italic silver/);
+  assert.match(prompt, /Do not draw any other text, letters, numbers or dates/);
+  assert.match(prompt, /bottom-right corner/);
   assert.match(prompt, /Additional request from the shop staff: もっと赤く/);
-  assert.ok(prompt.length < 2000);
-  assert.doesNotMatch(buildPrompt("starter"), /Additional request/);
-  assert.match(buildPrompt("starter"), /side by side in a row/);
-  assert.match(prompt, /far right 15%/);
+  assert.ok(prompt.length < 3500);
+  const plain = buildPrompt("starter", { roles: ["keyVisual"] });
+  assert.match(plain, /side by side in a row/);
+  assert.doesNotMatch(plain, /Image 2/);
+  assert.doesNotMatch(plain, /Additional request/);
+  assert.match(plain, /Do not draw any text/);
 });
 
-test("送る中身: 指示と絵を input に、大きさと縦横を response_format に入れる", () => {
-  const body = requestBody("gemini-nano-banana-3", "p", { mimeType: "image/png", base64: "QUJD" }, "2K");
-  assert.deepEqual(body.input, [{ type: "text", text: "p" }, { type: "image", mime_type: "image/png", data: "QUJD" }]);
+test("送る中身: 指示と画像（並べた順）を input に、大きさと縦横を response_format に入れる", () => {
+  const body = requestBody("gemini-nano-banana-3", "p", [{ mimeType: "image/png", base64: "QUJD" }, { mimeType: "image/png", base64: "REVG" }], "2K");
+  assert.deepEqual(body.input, [
+    { type: "text", text: "p" },
+    { type: "image", mime_type: "image/png", data: "QUJD" },
+    { type: "image", mime_type: "image/png", data: "REVG" },
+  ]);
   assert.deepEqual(body.response_format, { type: "image", aspect_ratio: "16:9", image_size: "2K" });
 });
 
@@ -43,7 +61,14 @@ test("応答から絵を取り出す: model_output の image。考え中の絵�
 
 test("絵を作る: 鍵をヘッダーで送り、失敗は鍵を出さない短い説明にする", async () => {
   const env = { GEMINI_API_KEY: "secret-key" };
-  const input = { bytes: new Uint8Array([1, 2, 3]), mimeType: "image/png", pattern: "booster" as const };
+  // 渡す順がばらばらでも、キービジュアル → ロゴ → パッケージ → 店のロゴの順で送る
+  const input = {
+    images: [
+      { role: "titleLogo" as const, bytes: new Uint8Array([9]), mimeType: "image/png" },
+      { role: "keyVisual" as const, bytes: new Uint8Array([1, 2, 3]), mimeType: "image/png" },
+    ],
+    pattern: "booster" as const,
+  };
   let sent: { url: string; init: RequestInit } | null = null;
   const ok = (async (url: string, init: RequestInit) => {
     sent = { url, init };
@@ -53,7 +78,10 @@ test("絵を作る: 鍵をヘッダーで送り、失敗は鍵を出さない短
   assert.equal(art.base64, "AAA");
   assert.equal(sent!.url, GEMINI_ENDPOINT);
   assert.equal((sent!.init.headers as Record<string, string>)["x-goog-api-key"], "secret-key");
-  assert.equal(JSON.parse(String(sent!.init.body)).input[1].data, "AQID");
+  const sentBody = JSON.parse(String(sent!.init.body));
+  assert.equal(sentBody.input[1].data, "AQID");
+  assert.equal(sentBody.input[2].data, "CQ==");
+  assert.match(sentBody.input[0].text, /Image 2 is the official title logo/);
 
   const denied = (async () => new Response(JSON.stringify({ error: { message: "API key not valid" } }), { status: 403 })) as unknown as typeof fetch;
   await assert.rejects(generateBannerArt(input, denied, env), (error: BannerAiError) => /GEMINI_API_KEY/.test(error.message) && !error.message.includes("secret-key"));

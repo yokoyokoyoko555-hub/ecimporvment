@@ -17,6 +17,7 @@ import {
   type BannerTexts,
 } from "@/lib/banner";
 import { drawBanner, type BannerImages } from "@/lib/banner-draw";
+import { hasTransparentEdge, removeWhiteBackground } from "@/lib/banner-cutout";
 
 type BatchOption = { id: string; label: string; cardCount: number };
 type BatchInfo = { set_name: string; set_code: string | null; source_type: string };
@@ -28,6 +29,38 @@ const TEXT_KEYS: (keyof BannerTexts)[] = ["game", "title", "code", "badge"];
 function loadFile(file: File | undefined) {
   if (!file) return Promise.resolve(null);
   return loadImage(URL.createObjectURL(file));
+}
+
+/** 白い地の画像（JPG のロゴ・パッケージ）の、ふちの白を透明にした PNG を作る（AI に渡す）。もとから透明があればそのまま */
+async function cutoutFile(file: File | undefined): Promise<Blob | null> {
+  const image = await loadFile(file);
+  if (!file || !image) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx || !canvas.width || !canvas.height) return file;
+  ctx.drawImage(image, 0, 0);
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  if (!hasTransparentEdge(pixels.data, canvas.width, canvas.height)) {
+    removeWhiteBackground(pixels.data, canvas.width, canvas.height);
+    ctx.putImageData(pixels, 0, 0);
+  }
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob ?? file), "image/png"));
+}
+
+/** 背景を抜いた画像の、確かめ用の小さな表示（市松模様の上に置く） */
+function CutoutPreview({ blob }: { blob: Blob | null }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    if (!blob) return setUrl("");
+    const next = URL.createObjectURL(blob);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [blob]);
+  if (!url) return null;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="bannerCutout" src={url} alt="背景を抜いた画像" />;
 }
 
 // 画像は同じサイトから読む（よそのサイトの画像だと書き出せない）。一度読んだものは使い回す
@@ -51,13 +84,13 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
   const [releaseDate, setReleaseDate] = useState("");
   const [art, setArt] = useState<HTMLImageElement | null>(null);
   const [artFile, setArtFile] = useState<File | null>(null);
-  // AI で作った絵。あればこれを、なければ入れたキービジュアルを全面に敷く
+  // AI で作ったバナーの絵。この上には発売日の札（文字）だけを重ねる
   const [aiArt, setAiArt] = useState<HTMLImageElement | null>(null);
-  const [aiCards, setAiCards] = useState(false);
   const [aiNote, setAiNote] = useState("");
   const [generating, setGenerating] = useState(false);
-  const [pack, setPack] = useState<HTMLImageElement | null>(null);
-  const [titleLogo, setTitleLogo] = useState<HTMLImageElement | null>(null);
+  // 弾の公式ロゴ・パッケージ（背景を抜いた PNG。AI に渡す）
+  const [titleLogo, setTitleLogo] = useState<Blob | null>(null);
+  const [pack, setPack] = useState<Blob | null>(null);
   const [batchId, setBatchId] = useState(initialBatch);
   const [batch, setBatch] = useState<BatchInfo | null>(null);
   const [cards, setCards] = useState<BannerCard[]>([]);
@@ -123,17 +156,16 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
       for (const target of TARGETS) {
         const canvas = canvases.current[target];
         if (!canvas) continue;
-        // YouTube の告知はカードを並べる型。ほかは「カードも並べる」にしたときだけ並べる
-        const cardsShown = pattern === "youtube" || aiCards ? images.cards : [];
-        drawBanner(canvas, BANNER_SIZES[target], pattern, texts[target], { ...images, cards: cardsShown, art: aiArt ?? art, pack, titleLogo });
+        // ブースター・スターターは AI の絵（まだなければ下見にキービジュアル）。YouTube はカードを並べる型
+        drawBanner(canvas, BANNER_SIZES[target], pattern, texts[target], { ...images, art: aiArt ?? art });
       }
     };
     draw();
     // 字の形（フォント）が後から読み込まれたら描き直す
     document.fonts?.ready.then(draw);
-  }, [texts, images, pattern, art, pack, titleLogo, aiArt, aiCards]);
+  }, [texts, images, pattern, art, aiArt]);
 
-  // 入れた絵（キービジュアル）から、AI でバナーの絵を作る（1回押すごとに Gemini を1回使う）
+  // キービジュアル・弾の公式ロゴ・パッケージ・店のロゴから、AI でバナーを作る（1回押すごとに Gemini を1回使う）
   const generate = async () => {
     if (!artFile || generating) return;
     setGenerating(true);
@@ -143,6 +175,14 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
       form.set("art", artFile);
       form.set("pattern", pattern);
       form.set("note", aiNote);
+      if (pattern !== "youtube") {
+        if (titleLogo) form.set("title_logo", titleLogo, "title-logo.png");
+        if (pack) form.set("package", pack, "package.png");
+        form.set("heading", texts?.ochanoko.game ?? "");
+        form.set("code", texts?.ochanoko.code ?? "");
+      }
+      const shopLogo = await fetch("/api/banners/logo").then((response) => (response.ok ? response.blob() : null)).catch(() => null);
+      if (shopLogo && /^image\/(png|jpeg|webp)$/.test(shopLogo.type)) form.set("shop_logo", shopLogo, "shop-logo");
       const response = await fetch("/api/banners/generate", { method: "POST", body: form });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
@@ -232,7 +272,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
         )}
         <div className="bannerUploads">
           <label className="bannerField">
-            <span>背景の絵（キービジュアル。なくても作れます）</span>
+            <span>キービジュアル（AI の元にする絵）</span>
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
@@ -245,14 +285,16 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
           </label>
           {pattern !== "youtube" && (
             <label className="bannerField">
-              <span>弾の公式ロゴ（入れると、題名の文字の代わりにロゴを置きます。背景が透明な PNG がきれいです）</span>
-              <input type="file" accept="image/*" onChange={async (event) => setTitleLogo(await loadFile(event.target.files?.[0]))} />
+              <span>弾の公式ロゴ（白い地は自動で抜いて AI に渡します）</span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={async (event) => setTitleLogo(await cutoutFile(event.target.files?.[0]))} />
+              <CutoutPreview blob={titleLogo} />
             </label>
           )}
           {pattern !== "youtube" && (
             <label className="bannerField">
-              <span>パッケージの画像（右下に置きます）</span>
-              <input type="file" accept="image/*" onChange={async (event) => setPack(await loadFile(event.target.files?.[0]))} />
+              <span>パッケージの画像（白い地は自動で抜いて AI に渡します）</span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={async (event) => setPack(await cutoutFile(event.target.files?.[0]))} />
+              <CutoutPreview blob={pack} />
             </label>
           )}
         </div>
@@ -268,13 +310,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
                 <button type="button" className="button" disabled={!artFile || generating} onClick={() => void generate()}>
                   {generating ? "作っています…（1分ほど）" : aiArt ? "AIで絵を作り直す" : "AIで絵を作る"}
                 </button>
-                {pattern !== "youtube" && (
-                  <label className="bannerCheck">
-                    <input type="checkbox" checked={aiCards} onChange={(event) => setAiCards(event.target.checked)} />
-                    カードも並べる
-                  </label>
-                )}
-                {!artFile && <span className="subtitle">先に「背景の絵」にキービジュアルを入れてください</span>}
+                {!artFile && <span className="subtitle">先に「キービジュアル」を入れてください</span>}
               </div>
             </>
           ) : (
@@ -290,7 +326,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
             {TARGETS.map((target) => (
               <fieldset key={target}>
                 <legend>{target === "ochanoko" ? "おちゃのこ（日本語）" : "Shopify（英語）"}</legend>
-                {TEXT_KEYS.map((key) => (
+                {TEXT_KEYS.filter((key) => pattern === "youtube" || key !== "title").map((key) => (
                   <label key={key} className="bannerField">
                     <span>{textFieldLabels(pattern)[key]}</span>
                     <input value={texts[target][key]} onChange={(event) => setText(target, key, event.target.value)} />
@@ -301,6 +337,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
           </div>
         )}
 
+        {pattern === "youtube" && (
         <div className="bannerPicked">
           <h3>並べるカード（{picked.length}/{MAX_BANNER_CARDS}枚。左から順、真ん中がいちばん大きい）</h3>
           <ol>
@@ -317,6 +354,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
             })}
           </ol>
         </div>
+        )}
       </section>
 
       <section className="bannerPreviews">
@@ -324,7 +362,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
           <div key={target} className="panel bannerPreview">
             <div className="panelHeader">
               <h2>{BANNER_SIZES[target].label}</h2>
-              <button type="button" className="button" disabled={!texts} onClick={() => download(target)}>
+              <button type="button" className="button" disabled={!texts || (pattern !== "youtube" && !aiArt)} onClick={() => download(target)}>
                 JPG で保存
               </button>
             </div>
@@ -333,6 +371,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
         ))}
       </section>
 
+      {pattern === "youtube" && (
       <section className="panel">
         <div className="panelHeader"><h2>カードを選ぶ</h2></div>
         <div className="bannerCards">
@@ -351,6 +390,7 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
           ))}
         </div>
       </section>
+      )}
     </div>
   );
 }

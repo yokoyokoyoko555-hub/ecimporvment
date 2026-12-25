@@ -10,7 +10,7 @@ import {
   releaseBadge,
   type BannerCard,
 } from "../lib/banner";
-import { fitTitleLogo, splitTitle } from "../lib/banner-draw";
+import { splitTitle } from "../lib/banner-draw";
 
 const card = (cardNumber: string, rarity: string, isParallel = false, hasImage = true): BannerCard => ({
   id: `${cardNumber}-${rarity}-${isParallel}`,
@@ -85,13 +85,23 @@ test("ファイル名と、長い名前の2行分け", () => {
   assert.deepEqual(splitTitle("砂漠の王女と海賊たち"), ["砂漠の王女と", "海賊たち"]);
 });
 
-test("弾の公式ロゴ: 横長は幅に、縦長は高さに合わせ、真ん中ぞろえで置く", () => {
-  const wide = fitTitleLogo({ width: 1000, height: 200 }, 300, 118, 520, 200);
-  assert.equal(wide.width, 520);
-  assert.equal(wide.height, 104);
-  assert.equal(wide.x, 40);
-  assert.equal(wide.bottom, 222);
-  const tall = fitTitleLogo({ width: 400, height: 400 }, 300, 118, 520, 200);
-  assert.equal(tall.height, 200);
-  assert.equal(tall.x, 200);
+test("白い地を抜く: ふちからつながる白は透明に、絵の内側の白と色は残す。透明のある画像は抜いてあるとみなす", async () => {
+  const { removeWhiteBackground, hasTransparentEdge } = await import("../lib/banner-cutout");
+  // 5×5: ふちは白、真ん中の 3×3 は赤い枠で、その中心に白
+  const width = 5;
+  const data = new Uint8ClampedArray(width * width * 4).fill(255);
+  for (let y = 1; y <= 3; y++)
+    for (let x = 1; x <= 3; x++) {
+      const i = (y * width + x) * 4;
+      if (x === 2 && y === 2) continue;
+      data[i + 1] = 0;
+      data[i + 2] = 0;
+    }
+  assert.equal(hasTransparentEdge(data, width, width), false);
+  const cleared = removeWhiteBackground(data, width, width);
+  assert.equal(cleared, 16);
+  assert.equal(data[3], 0);
+  assert.equal(data[(2 * width + 2) * 4 + 3], 255);
+  assert.equal(data[(1 * width + 1) * 4 + 3], 255);
+  assert.equal(hasTransparentEdge(data, width, width), true);
 });

@@ -36,7 +36,7 @@ export type BannerPattern = keyof typeof BANNER_PATTERNS;
 export function textFieldLabels(pattern: BannerPattern): Record<keyof BannerTexts, string> {
   if (pattern === "youtube")
     return { game: "上の大きい文字（見出し）", title: "下の大きい文字（デッキ名など）", code: "真ん中の文字", badge: "右下の文字" };
-  return { game: "上の小さい文字", title: "大きい文字（弾の名前）", code: "弾のコード", badge: "札の文字（発売日）" };
+  return { game: "ロゴの上の小さい文字（AI が描きます）", title: "大きい文字（弾の名前）", code: "弾のコード（AI がロゴの下に描きます）", badge: "札の文字（発売日。画面が重ねます）" };
 }
 
 /** 発売日の札の文字 */

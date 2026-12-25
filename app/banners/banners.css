@@ -27,3 +27,4 @@
 .bannerAiActions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .bannerCheck{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700}
 .bannerCheck input{accent-color:var(--green)}
+.bannerCutout{max-width:180px;max-height:90px;object-fit:contain;border:1px solid var(--line);border-radius:6px;background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px}
