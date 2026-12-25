@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { shopifyGraphql, shopifyReady } from "./shopify-api";
+import { describeResult, ensureSetCollections } from "./shopify-set-collections";
 
 // 海外の店（Shopify）の一覧の並び替え（2026-12-18）。
 // 並びは binx-global の store/sort_products.py と同じ決まり: 売り切れは一番後ろ → レアリティの高い順 → 型番順。傷ありは同じカードの後ろ。
@@ -207,7 +208,13 @@ async function flushQueue() {
   if (queue.running) { if (!queue.timer) queue.timer = setTimeout(() => { queue.timer = null; void flushQueue(); }, DEBOUNCE_MS); return; }
   queue.running = true;
   const ids = [...queue.items, ...queue.products];
+  const created = [...queue.products];
   queue.items.clear(); queue.products.clear();
+  // 新しく作られた商品が新しい弾なら、その弾の一覧とメニューを作る（SHOPIFY_SET_COLLECTIONS が on のときだけ）
+  if (created.length)
+    await ensureSetCollections({ productIds: created, sort: sortCollection })
+      .then((r) => { const line = describeResult(r); if (line) console.log("[Shopify弾の一覧]", line); })
+      .catch((e) => console.error("[Shopify弾の一覧] 失敗（毎晩もう一度見ます）", e));
   try {
     const collections = new Set<string>();
     for (let i = 0; i < ids.length; i += 100) {
@@ -282,5 +289,8 @@ export function startShopifySortSchedule() {
       .then((r) => console.log(`[Shopify並べ替え] 毎晩: 一覧 ${r.collections} 個で ${r.moved} 件動かした`))
       .catch((e) => console.error("[Shopify並べ替え] 毎晩の並べ直しに失敗", e));
     ensureWebhooks().catch((e) => console.error("[Shopify並べ替え] 知らせの登録に失敗", e));
+    ensureSetCollections({ sort: sortCollection })
+      .then((r) => { const line = describeResult(r); if (line) console.log("[Shopify弾の一覧] 毎晩:", line); })
+      .catch((e) => console.error("[Shopify弾の一覧] 毎晩の確認に失敗", e));
   }, 5 * 60_000);
 }
