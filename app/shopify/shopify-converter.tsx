@@ -9,6 +9,7 @@ import {
   buildTranslationCsv,
   changeEdit,
   convertToShopify,
+  registerSettings,
   decodeCsv,
   DEFAULT_SHOPIFY_SETTINGS,
   hasJapanese,
@@ -135,6 +136,11 @@ export function ShopifyConverter({ initialWords, initialEdits, shopifyReady = fa
   const items = useMemo(() => convertToShopify(rows, settings, words, edits), [rows, settings, words, edits]);
   const missing = useMemo(() => missingWords(items), [items]);
   const included = items.filter((item) => item.include);
+  // 「Shopifyに登録」は admin の自動作成と同じ決まり（0円・在庫0も作る。在庫 0 で作り、価格と在庫は admin が入れる）
+  const registerItems = useMemo(
+    () => convertToShopify(rows, registerSettings(settings), words, edits).filter((item) => item.include),
+    [rows, settings, words, edits],
+  );
   const visible = useMemo(() => {
     const query = normalizeWord(search).toLowerCase();
     return items.filter(
@@ -252,25 +258,25 @@ export function ShopifyConverter({ initialWords, initialEdits, shopifyReady = fa
 
   // Shopify に直接登録する（CSV の代わり）。書き出す商品を数件ずつ送る。同じ SKU の商品がもうあれば作らない
   async function registerShopify() {
-    if (registering || !included.length) return;
-    const japanese = included.filter((item) => hasJapanese(item.title)).length;
-    const warned = included.filter((item) => item.warnings.length).length;
+    if (registering || !registerItems.length) return;
+    const japanese = registerItems.filter((item) => hasJapanese(item.title)).length;
+    const warned = registerItems.filter((item) => item.warnings.length).length;
     const notes = [
       japanese ? `商品名に日本語が残っている商品: ${japanese}件` : "",
       warned ? `確認が必要な商品: ${warned}件` : "",
     ].filter(Boolean);
-    if (!confirm(`${notes.join("\n")}${notes.length ? "\n\n" : ""}${included.length.toLocaleString()}商品をShopifyに登録します（Shopifyにもうある商品は飛ばします）。よろしいですか？`)) return;
+    if (!confirm(`${notes.join("\n")}${notes.length ? "\n\n" : ""}${registerItems.length.toLocaleString()}商品をShopifyに登録します（Shopifyにもうある商品は飛ばします。0円・在庫0の商品も、在庫0で作ります）。よろしいですか？`)) return;
     setRegistering(true);
     const results: { code: string; ok: boolean; result?: string; message: string }[] = [];
     try {
-      for (let start = 0; start < included.length; start += 5) {
-        setResult(`Shopifyに登録しています（${start}/${included.length}件）…`);
+      for (let start = 0; start < registerItems.length; start += 5) {
+        setResult(`Shopifyに登録しています（${start}/${registerItems.length}件）…`);
         const response = await fetch("/api/shopify/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             settings,
-            items: included.slice(start, start + 5).map(({ code, handle, title, description, kind, tags, images, price, weight, qty, language }) =>
+            items: registerItems.slice(start, start + 5).map(({ code, handle, title, description, kind, tags, images, price, weight, qty, language }) =>
               ({ code, handle, title, description, kind, tags, images, price, weight, qty, language })),
           }),
         });
@@ -504,8 +510,8 @@ export function ShopifyConverter({ initialWords, initialEdits, shopifyReady = fa
               </div>
               <div className="shopifyActions">
                 {shopifyReady && (
-                  <button type="button" className="button" disabled={registering || !included.length} onClick={() => void registerShopify()}>
-                    {registering ? "登録中…" : `Shopifyに登録（${included.length.toLocaleString()}件）`}
+                  <button type="button" className="button" disabled={registering || !registerItems.length} onClick={() => void registerShopify()}>
+                    {registering ? "登録中…" : `Shopifyに登録（${registerItems.length.toLocaleString()}件${registerItems.length > included.length ? `。0円・在庫0の${(registerItems.length - included.length).toLocaleString()}件を含む` : ""}）`}
                   </button>
                 )}
                 <button type="button" className={shopifyReady ? "button secondary" : "button"} disabled={!included.length} onClick={download}>Shopify用CSVを書き出す</button>

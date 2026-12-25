@@ -510,6 +510,15 @@ export function customsFor(item: Pick<ShopifyItem, "kind" | "language" | "hsCode
 }
 
 /** 画面から送られた設定を、型が合う項目だけ初期値に重ねる（在庫・価格の決まりは変えさせない） */
+/**
+ * 「Shopifyに登録」（直接登録）の設定: admin の自動作成と同じく、0円・在庫0の商品も作る（2026-12-26 ユーザー指摘）。
+ * 登録するときの在庫は 0 にし（/api/shopify/register）、価格と在庫は admin の「Shopify 連携」が入れるので、0円で売れることはない。
+ * CSV の書き出しは今までどおり（CSV は在庫も入るので、0円を出さない）
+ */
+export function registerSettings(settings: ShopifySettings): ShopifySettings {
+  return { ...settings, skipZero: false, zeroPrice: true };
+}
+
 export function pickShopifySettings(raw: unknown): ShopifySettings {
   const settings = { ...DEFAULT_SHOPIFY_SETTINGS };
   if (!raw || typeof raw !== "object") return settings;

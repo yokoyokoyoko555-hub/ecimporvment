@@ -288,3 +288,14 @@ test("画面からの変換では、0円の商品は今までどおり出さな�
   const [item] = convertToShopify(readOchanokoRows(csv), settings, {}, {});
   assert.equal(item.canInclude, false);
 });
+
+test("「Shopifyに登録」の設定: 0円・在庫0も作る。CSV の設定（画面の設定）は変えない", async () => {
+  const { registerSettings, DEFAULT_SHOPIFY_SETTINGS } = await import("../lib/shopify-csv");
+  const settings = { ...DEFAULT_SHOPIFY_SETTINGS };
+  const register = registerSettings(settings);
+  assert.equal(register.skipZero, false);
+  assert.equal(register.zeroPrice, true);
+  assert.equal(settings.skipZero, true);
+  assert.equal(settings.zeroPrice, false);
+  assert.equal(register.status, settings.status);
+});
