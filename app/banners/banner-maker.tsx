@@ -31,16 +31,20 @@ function loadFile(file: File | undefined) {
   return loadImage(URL.createObjectURL(file));
 }
 
+const CUTOUT_MAX_SIDE = 1600;
+
 /** 白い地の画像（JPG のロゴ・パッケージ）の、ふちの白を透明にした PNG を作る（AI に渡す）。もとから透明があればそのまま */
 async function cutoutFile(file: File | undefined): Promise<Blob | null> {
   const image = await loadFile(file);
   if (!file || !image) return null;
+  // AI に渡すのに大きすぎないよう、長い辺を CUTOUT_MAX_SIDE までにする（PNG は大きくなりやすく、送る量が増えて失敗しやすい）
+  const scale = Math.min(1, CUTOUT_MAX_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
   const canvas = document.createElement("canvas");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
+  canvas.width = Math.round(image.naturalWidth * scale);
+  canvas.height = Math.round(image.naturalHeight * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx || !canvas.width || !canvas.height) return file;
-  ctx.drawImage(image, 0, 0);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
   if (!hasTransparentEdge(pixels.data, canvas.width, canvas.height)) {
     removeWhiteBackground(pixels.data, canvas.width, canvas.height);
