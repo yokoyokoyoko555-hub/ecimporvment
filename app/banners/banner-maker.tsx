@@ -183,10 +183,18 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
       }
       const shopLogo = await fetch("/api/banners/logo").then((response) => (response.ok ? response.blob() : null)).catch(() => null);
       if (shopLogo && /^image\/(png|jpeg|webp)$/.test(shopLogo.type)) form.set("shop_logo", shopLogo, "shop-logo");
-      const response = await fetch("/api/banners/generate", { method: "POST", body: form });
+      const response = await fetch("/api/banners/generate", { method: "POST", body: form }).catch(() => {
+        throw new Error("CardFlow につながりませんでした（通信が切れたか、時間がかかりすぎました）。もう一度押してください");
+      });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || "絵を作れませんでした");
+        // サーバーの外（Railway の入口）で時間切れになると、説明のない応答が返る
+        throw new Error(
+          body.error ||
+            (response.status === 504 || response.status === 502
+              ? `時間がかかりすぎて止まりました（HTTP ${response.status}）。少し待ってからもう一度押してください`
+              : `絵を作れませんでした（HTTP ${response.status}）`),
+        );
       }
       const image = await loadImage(URL.createObjectURL(await response.blob()));
       if (!image) throw new Error("作った絵を読めませんでした");

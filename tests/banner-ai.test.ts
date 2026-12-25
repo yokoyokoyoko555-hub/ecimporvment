@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { aiConfig, buildPrompt, extractImage, generateBannerArt, requestBody, BannerAiError, GEMINI_ENDPOINT } from "../lib/banner-ai";
+import { aiConfig, buildPrompt, extractImage, generateBannerArt, requestBody, setClockForTest, cropPercent, BannerAiError, GEMINI_ENDPOINT, MAX_ATTEMPTS } from "../lib/banner-ai";
 
 test("AI への指示: 画像を順に説明し、ロゴ・キャラクターは描き直させない。描く文字は見出しとコードだけ、発売日は描かせない", () => {
   const prompt = buildPrompt("booster", {
@@ -35,7 +35,7 @@ test("送る中身: 指示と画像（並べた順）を input に、大きさ�
     { type: "image", mime_type: "image/png", data: "QUJD" },
     { type: "image", mime_type: "image/png", data: "REVG" },
   ]);
-  assert.deepEqual(body.response_format, { type: "image", aspect_ratio: "16:9", image_size: "2K" });
+  assert.deepEqual(body.response_format, { type: "image", aspect_ratio: "21:9", image_size: "2K" });
 });
 
 test("設定: 鍵がなければ使えない。版と大きさは環境変数で変えられ、変な大きさは 2K に戻す", () => {
@@ -88,4 +88,71 @@ test("絵を作る: 鍵をヘッダーで送り、失敗は鍵を出さない短
   const empty = (async () => new Response(JSON.stringify({ steps: [] }))) as unknown as typeof fetch;
   await assert.rejects(generateBannerArt(input, empty, env), /絵を返しませんでした/);
   await assert.rejects(generateBannerArt(input, ok, {}), (error: BannerAiError) => error.status === 503);
+});
+
+test("やり直し: 503・時間切れ・絵のない応答は自動でやり直し、通ればその絵を返す。429・403 はやり直さない", async () => {
+  let now = 0;
+  setClockForTest({ now: () => now, sleep: async (ms) => { now += ms; } });
+  try {
+    const env = { GEMINI_API_KEY: "k" };
+    const input = { images: [{ role: "keyVisual" as const, bytes: new Uint8Array([1]), mimeType: "image/png" }], pattern: "booster" as const };
+    const image = JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "image", mime_type: "image/png", data: "OK" }] }] });
+    let calls = 0;
+    const flaky = (async () => {
+      calls++;
+      now += 10_000;
+      if (calls === 1) return new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: 503 });
+      if (calls === 2) throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+      return new Response(image);
+    }) as unknown as typeof fetch;
+    const art = await generateBannerArt(input, flaky, env);
+    assert.equal(art.base64, "OK");
+    assert.equal(art.attempts, 3);
+
+    calls = 0;
+    const busy = (async () => { calls++; return new Response("{}", { status: 503 }); }) as unknown as typeof fetch;
+    await assert.rejects(generateBannerArt(input, busy, env), /混み合っていて.*HTTP 503/);
+    assert.equal(calls, MAX_ATTEMPTS);
+
+    calls = 0;
+    const quota = (async () => { calls++; return new Response("{}", { status: 429 }); }) as unknown as typeof fetch;
+    await assert.rejects(generateBannerArt(input, quota, env), (error: BannerAiError) => error.status === 429);
+    assert.equal(calls, 1);
+
+    // 時間が残っていなければ、やり直さない
+    calls = 0;
+    const slow = (async () => { calls++; now += 160_000; return new Response("{}", { status: 503 }); }) as unknown as typeof fetch;
+    await assert.rejects(generateBannerArt(input, slow, env), /HTTP 503/);
+    assert.equal(calls, 1);
+  } finally {
+    setClockForTest();
+  }
+});
+
+test("縦横の比: 21:9 なら上下 5%、16:9 なら 16% 切れる。指示の余白もそれに合わせ、21:9 を断られたら 16:9 で作り直す", async () => {
+  assert.equal(cropPercent("21:9"), 5);
+  assert.equal(cropPercent("16:9"), 16);
+  assert.match(buildPrompt("booster", { roles: ["keyVisual"] }), /top and bottom 5% of the image will be cropped/);
+  assert.match(buildPrompt("booster", { roles: ["keyVisual"], aspectRatio: "16:9" }), /top and bottom 16% of the image will be cropped/);
+  assert.match(buildPrompt("booster", { roles: ["keyVisual", "package"] }), /whole \(never cut by the frame\)/);
+
+  let now = 0;
+  setClockForTest({ now: () => now, sleep: async (ms) => { now += ms; } });
+  try {
+    const ratios: string[] = [];
+    const fetcher = (async (_url: string, init: RequestInit) => {
+      const sent = JSON.parse(String(init.body));
+      ratios.push(sent.response_format.aspect_ratio);
+      if (sent.response_format.aspect_ratio === "21:9")
+        return new Response(JSON.stringify({ error: { message: "Unsupported aspect_ratio: 21:9" } }), { status: 400 });
+      assert.match(sent.input[0].text, /top and bottom 16%/);
+      return new Response(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "image", mime_type: "image/png", data: "OK" }] }] }));
+    }) as unknown as typeof fetch;
+    const input = { images: [{ role: "keyVisual" as const, bytes: new Uint8Array([1]), mimeType: "image/png" }], pattern: "booster" as const };
+    const art = await generateBannerArt(input, fetcher, { GEMINI_API_KEY: "k" });
+    assert.deepEqual(ratios, ["21:9", "16:9"]);
+    assert.equal(art.aspectRatio, "16:9");
+  } finally {
+    setClockForTest();
+  }
 });
