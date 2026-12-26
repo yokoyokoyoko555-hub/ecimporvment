@@ -18,6 +18,7 @@ import {
 } from "@/lib/banner";
 import { drawBanner, type BannerImages } from "@/lib/banner-draw";
 import { hasTransparentEdge, removeWhiteBackground } from "@/lib/banner-cutout";
+import { ShopifySlides } from "./shopify-slides";
 
 type BatchOption = { id: string; label: string; cardCount: number };
 type BatchInfo = { set_name: string; set_code: string | null; source_type: string };
@@ -83,7 +84,7 @@ function loadImage(src: string) {
   return imageCache.get(src)!;
 }
 
-export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOption[]; initialBatch: string; ai: { ready: boolean; model: string } }) {
+export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }: { batches: BatchOption[]; initialBatch: string; ai: { ready: boolean; model: string }; shopifyReady?: boolean }) {
   const [pattern, setPattern] = useState<BannerPattern>("booster");
   const [releaseDate, setReleaseDate] = useState("");
   const [art, setArt] = useState<HTMLImageElement | null>(null);
@@ -379,6 +380,18 @@ export function BannerMaker({ batches, initialBatch, ai }: { batches: BatchOptio
               </button>
             </div>
             <canvas ref={(element) => { canvases.current[target] = element; }} aria-label={`${BANNER_SIZES[target].label}のバナー`} />
+            {target === "shopify" && texts && (pattern === "youtube" || aiArt) && (
+              <ShopifySlides
+                kind={pattern === "youtube" ? "youtube" : "set"}
+                code={(batch?.set_code || texts.shopify.code || "").trim()}
+                ready={shopifyReady}
+                getImage={() => new Promise((resolve) => {
+                  const canvas = canvases.current.shopify;
+                  if (!canvas) return resolve(null);
+                  canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.92);
+                })}
+              />
+            )}
           </div>
         ))}
       </section>
