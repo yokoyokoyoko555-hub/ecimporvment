@@ -127,24 +127,28 @@ export async function mainThemeId() {
   return id;
 }
 
-export async function readHeaderGroup(themeId: string) {
+/** テーマの JSON のファイル（sections/header-group.json・templates/index.json など）を読む */
+export async function readThemeJson(themeId: string, filename: string, label: string): Promise<HeaderGroup> {
   const data = await shopifyGraphql<{ theme: { files: { nodes: { body: { content?: string } }[] } } | null }>(
-    `query($id:ID!){theme(id:$id){files(first:1,filenames:["${HEADER_GROUP}"]){nodes{body{... on OnlineStoreThemeFileBodyText{content}}}}}}`,
-    { id: themeId },
+    "query($id:ID!,$f:[String!]!){theme(id:$id){files(first:1,filenames:$f){nodes{body{... on OnlineStoreThemeFileBodyText{content}}}}}}",
+    { id: themeId, f: [filename] },
   );
   const content = data.theme?.files.nodes[0]?.body.content;
-  if (!content) throw new Error("テーマのヘッダー（sections/header-group.json）を読めません。連携アプリに read_themes の権限があるか確かめてください");
+  if (!content) throw new Error(`テーマの${label}（${filename}）を読めません。連携アプリに read_themes の権限があるか確かめてください`);
   return parseThemeJson(content);
 }
 
-export async function writeHeaderGroup(themeId: string, group: HeaderGroup) {
+export async function writeThemeJson(themeId: string, filename: string, value: HeaderGroup) {
   const data = await shopifyGraphql<{ themeFilesUpsert: { userErrors: { filename?: string; message: string }[] } }>(
     "mutation($t:ID!,$f:[OnlineStoreThemeFilesUpsertFileInput!]!){themeFilesUpsert(themeId:$t,files:$f){upsertedThemeFiles{filename} userErrors{filename code message}}}",
-    { t: themeId, f: [{ filename: HEADER_GROUP, body: { type: "TEXT", value: JSON.stringify(group, null, 2) } }] },
+    { t: themeId, f: [{ filename, body: { type: "TEXT", value: JSON.stringify(value, null, 2) } }] },
   );
   const errors = data.themeFilesUpsert.userErrors;
   if (errors.length) throw new Error(`テーマに書けません: ${errors.map((e) => e.message).join(" / ")}`);
 }
+
+export const readHeaderGroup = (themeId: string) => readThemeJson(themeId, HEADER_GROUP, "ヘッダー");
+export const writeHeaderGroup = (themeId: string, group: HeaderGroup) => writeThemeJson(themeId, HEADER_GROUP, group);
 
 /** 画像を Shopify のファイルに上げ、テーマの設定に入れる値（shopify://shop_images/名前）を返す */
 export async function uploadBannerImage(bytes: Uint8Array, filename: string, alt: string, request: typeof fetch = fetch) {

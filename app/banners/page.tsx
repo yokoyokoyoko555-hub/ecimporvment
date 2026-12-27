@@ -2,6 +2,7 @@ import { listBatches } from "@/lib/repository";
 import { aiConfig } from "@/lib/banner-ai";
 import { shopifyReady } from "@/lib/shopify-api";
 import { BannerMaker } from "./banner-maker";
+import { ShopifyHomeRows } from "./shopify-home-rows";
 import "./banners.css";
 
 export const dynamic = "force-dynamic";
@@ -24,5 +25,6 @@ export default async function BannersPage({ searchParams }: { searchParams: Prom
       ai={{ ready: aiConfig().ready, model: aiConfig().model }}
       shopifyReady={shopifyReady()}
     />
+    <ShopifyHomeRows ready={shopifyReady()} />
   </>;
 }
