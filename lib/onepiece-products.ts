@@ -239,3 +239,88 @@ export function searchProducts(products: OfficialProduct[], words: string, categ
     .filter((product) => keys.every((key) => searchKey(product.title).includes(key)))
     .slice(0, limit);
 }
+
+// ---- バナーの画面: 商品ページの上の大きな絵（mvCol）から、キービジュアル・弾のロゴ・パッケージを取る ----
+// 新しい作りの商品ページ（2026 年〜。OP-18・EB-05・ST-30 など）:
+//   <section class="mvCol"> … <h2 class="mvColLogo"><img ロゴ></h2> … <div class="mvColPkg"><img パック></div>
+//   … <p class="text text-date">2026年11月21日[土]発売</p> … <div class="mvColImg"><img キービジュアル></div></section>
+// 発売前の弾のページ（OP-19 など）は mvCol がなく、写真（ピロー・BOX）と発売日だけ。古い弾（.php）は文字入りの絵 1 枚だけなので取らない。
+
+export type OfficialBannerImages = { title: string; releaseDate: string | null; art: string | null; logo: string | null; pack: string | null };
+
+const NO_IMAGE = /img_noimage|img_thumbnail_sq/;
+
+const imageSrc = (tag: string | undefined) => tag?.match(/data-src="([^"]+)"/)?.[1] ?? tag?.match(/\ssrc="([^"]+)"/)?.[1];
+
+/** 公式サイトの写真の URL（よそのサイト・空の写真は null） */
+function officialImage(src: string | undefined, pageUrl: string) {
+  if (!src || NO_IMAGE.test(src)) return null;
+  const url = absolute(src, pageUrl);
+  return url.startsWith(`${OFFICIAL_ORIGIN}/`) ? url : null;
+}
+
+/** 商品ページの発売日（2027-02-27）。上の大きな絵の「2026年11月21日[土]発売」、なければ商品の情報の「発売日」
+ *  （新しい作り: <dt>発売日</dt><dd>2027年2月27日(土)</dd>、古い弾: <h4 class="prodStatusTit">発売日</h4><div …>2024.02.24(土)</div>）。日まで決まっていなければ null */
+export function parseReleaseDate(html: string): string | null {
+  const date =
+    html.match(/class="text text-date">\s*(\d{4})年(\d{1,2})月(\d{1,2})日/) ??
+    html.match(/発売日\s*<\/(?:dt|h4)>\s*<(?:dd|div)\b[^>]*>\s*(\d{4})[年.](\d{1,2})[月.](\d{1,2})/);
+  return date ? `${date[1]}-${date[2].padStart(2, "0")}-${date[3].padStart(2, "0")}` : null;
+}
+
+/** 目印（class）の後ろの最初の写真 */
+function imageAfter(block: string, marker: RegExp, pageUrl: string) {
+  const at = block.search(marker);
+  return at < 0 ? null : officialImage(imageSrc(block.slice(at).match(/<img[^>]+>/)?.[0]), pageUrl);
+}
+
+/** 商品ページから、バナーに使う 3 つの写真（キービジュアル・ロゴ・パッケージ）と発売日 */
+export function parseBannerImages(html: string, pageUrl: string): OfficialBannerImages {
+  const start = html.search(/<section class="mvCol[\s"]/);
+  const end = start < 0 ? -1 : html.indexOf("</section>", start);
+  const hero = start < 0 ? "" : html.slice(start, end < 0 ? undefined : end);
+  const logoAt = hero.search(/class="mvColLogo[\s"]/);
+  const logoAlt = logoAt < 0 ? "" : decode(hero.slice(logoAt).match(/<img[^>]+>/)?.[0].match(/alt="([^"]*)"/)?.[1] ?? "");
+  // 上の大きな絵がないページは、写真の中のパック（ピロー）・デッキ・商品の写真、なければ BOX の写真
+  let pack = imageAfter(hero, /class="mvColPkg[\s"]/, pageUrl);
+  if (!pack) {
+    const photos = (html.match(/<img[^>]+>/g) ?? []).map((tag) => ({ alt: tag.match(/alt="([^"]*)"/)?.[1] ?? "", url: officialImage(imageSrc(tag), pageUrl) }));
+    pack =
+      photos.find((photo) => photo.url && /img_item/.test(photo.url) && /ピロー画像|パック画像|デッキ画像|商品画像/.test(photo.alt))?.url ??
+      photos.find((photo) => photo.url && /BOX画像/.test(photo.alt))?.url ??
+      null;
+  }
+  return {
+    title: logoAlt || parsePageTitle(html),
+    releaseDate: parseReleaseDate(html),
+    art: imageAfter(hero, /class="mvColImg[\s"]/, pageUrl),
+    logo: imageAfter(hero, /class="mvColLogo[\s"]/, pageUrl),
+    pack,
+  };
+}
+
+/** バナーの画面で中継してよい写真か（公式サイトの写真の置き場所だけ） */
+export function officialImageUrl(value: string) {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" || url.hostname !== "www.onepiece-cardgame.com" || url.port) return null;
+    if (!/^\/(?:onepiececg|renewal\/images|images)\/[\w./-]+\.(?:webp|png|jpe?g)$/i.test(url.pathname)) return null;
+    return `${OFFICIAL_ORIGIN}${url.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+/** 商品ページの URL か弾のコード（OP-18 など）から、バナーに使う写真を探す。見つからなければ null */
+export async function officialBannerImages(input: { url?: string; code?: string }) {
+  let url = input.url ? officialPageUrl(input.url) : null;
+  let listed: OfficialProduct | undefined;
+  if (!url && input.code) {
+    const key = codeKey(input.code);
+    listed = key ? (await officialProducts()).find((item) => item.code && codeKey(item.code) === key) : undefined;
+    url = listed?.url ?? null;
+  }
+  if (!url) return null;
+  const found = parseBannerImages(await fetchText(url), url);
+  return { ...found, url, title: found.title || listed?.title || "", releaseDate: found.releaseDate ?? listed?.releaseDate ?? null };
+}

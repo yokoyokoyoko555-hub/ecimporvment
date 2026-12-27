@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { codeKey, officialOtherPageUrl, officialPageUrl, parsePageSections, parsePageTitle, sectionProduct, parseProductImages, parseProductList, searchProducts, type OfficialProduct } from "../lib/onepiece-products";
+import { codeKey, officialImageUrl, officialOtherPageUrl, officialPageUrl, parseBannerImages, parseReleaseDate, parsePageSections, parsePageTitle, sectionProduct, parseProductImages, parseProductList, searchProducts, type OfficialProduct } from "../lib/onepiece-products";
 
 // 公式サイトの商品一覧（2026-12 時点の作り。古い弾は .php、新しい弾は .html）
 const LIST = "<ul><li class=\"linkListColBox\" data-cat=\"boosters\">\n                    <a href=\"https://www.onepiece-cardgame.com/products/boosters/op07.php\" class=\"linkListColItem\">\n                      <div class=\"linkListColThumb\">\n                        <img class=\"lazy\" src=\"/renewal/images/common/thumbnail/img_thumbnail_sq.webp\" data-src=\"https://www.onepiece-cardgame.com/renewal/images/products/boosters/op07/img_item01.webp?_=3f9e53c67934c577870a75b0d69f05bc\" alt=\"\">\n                      </div>\n                      <div class=\"linkListColDetail\">\n                                                  <div class=\"linkListColHead\">\n                                                          <span class=\"linkListColCat\">ブースター</span>\n                                                                                                              </div>\n                                                <h4 class=\"linkListColTitle\">ブースターパック 500年後の未来【OP-07】</h4>\n                                                  <p class=\"linkListColDate\"><span class=\"head\">発売日</span><time class=\"newsDate\" datetime=\"2024-02-24\">2024.02.24(土)</time></p>\n                                                                          <p class=\"linkListColPrice\"><span class=\"head\">メーカー希望小売価格</span><span class=\"data\">220円(税込)</span></p>\n                                              </div>\n                    </a>\n                                          <a class=\"linkListColBtn\" href=\"https://www.onepiece-cardgame.com/cardlist/?series=550107\">収録カード</a>\n                                      </li><li class=\"linkListColBox\" data-cat=\"decks\">\n                    <a href=\"https://www.onepiece-cardgame.com/products/decks/st13.php\" class=\"linkListColItem\">\n                      <div class=\"linkListColThumb\">\n                        <img class=\"lazy\" src=\"/renewal/images/common/thumbnail/img_thumbnail_sq.webp\" data-src=\"https://www.onepiece-cardgame.com/renewal/images/products/decks/st13/img_item01.webp?_=3f9e53c67934c577870a75b0d69f05bc\" alt=\"\">\n                      </div>\n                      <div class=\"linkListColDetail\">\n                                                  <div class=\"linkListColHead\">\n                                                          <span class=\"linkListColCat\">デッキ</span>\n                                                                                                              </div>\n                                                <h4 class=\"linkListColTitle\">アルティメットデッキ 3兄弟の絆【ST-13】</h4>\n                                                  <p class=\"linkListColDate\"><span class=\"head\">発売日</span><time class=\"newsDate\" datetime=\"2023-12-23\">2023.12.23(土)</time></p>\n                                                                          <p class=\"linkListColPrice\"><span class=\"head\">メーカー希望小売価格</span><span class=\"data\">3,190円(税込)</span></p>\n                                              </div>\n                    </a>\n                                          <a class=\"linkListColBtn\" href=\"https://www.onepiece-cardgame.com/cardlist/?series=550013\">収録カード</a>\n                                      </li></ul><a class=\"filterColBtn filterColBtnAll is-current\" href=\"?subcategory=all&amp;page=1\" data-cat=\"all\">すべての商品</a><a class=\"pagerColPrev\" href=\"?subcategory=all&amp;page=11\"></a><a href=\"?subcategory=all&amp;page=1\" class=\"pageBtn \">1</a><a href=\"?page=16\">16</a>";
@@ -91,3 +91,72 @@ test("商品ページ以外のページを見出しごとに分け、写真の�
   const box = sectionProduct(sections[1], page);
   assert.deepEqual([box.name, box.code], ["神の支配", "OP-18"]);
 });
+
+// 新しい作りの商品ページの上の大きな絵（2026-12 時点の OP-18 のページから。ほかの写真は略）
+const HERO = `<header><img src="/renewal/images/common/logo_op.png" alt="ONE PIECE CARD GAME"></header>
+<section class="mvCol is-black">
+  <div class="mvColBg"><picture><source media="(min-width: 1100px)" srcset="/onepiececg/bccard/jp/products/2026/09/17/tqTLZ2Nuwe1t4z05/bg_mv.jpg"><img src="/onepiececg/bccard/jp/products/2026/09/17/tqTLZ2Nuwe1t4z05/bg_mv.jpg" alt=""></picture></div>
+  <p class="mvColTag"><span>OP-18</span>ブースターパック</p>
+  <div class="mvColHead"><div class="mvColHeadInner">
+    <h2 class="mvColLogo"><img src="/onepiececg/bccard/jp/product/2026/11/09/i7XZcCpeS4tT6KAC/logo_product.webp" alt="ブースターパック 神の支配【OP-18】"></h2>
+    <div class="mvColPkg"><img src="/onepiececg/bccard/jp/products/2026/09/17/uqpcLANBkRtwZ4GX/img_item01.webp" alt="『ブースターパック 神の支配【OP-18】』のパック画像"></div>
+    <div class="mvColDate"><p class="text text-date">2026年11月21日[土]発売</p></div>
+  </div></div>
+  <div class="mvColImg"><img src="/onepiececg/bccard/jp/products/2026/09/17/5QaRrm0qPipzIQfF/mv.webp" alt=""></div>
+</section>
+<img src="/onepiececg/bccard/jp/product/2026/10/28/Zj649bpxftev9HBg/OP18-001.webp" alt="『OP18-001 カルー』のカード画像">`;
+// 発売前の弾のページ（OP-19）: 上の大きな絵がなく、写真（ピロー・BOX）だけ
+const UPCOMING = `<title>ブースターパック 応答せよ、世界【OP-19】 | ONE PIECEカードゲーム公式サイト</title>
+<div class="sliderColMain"><img class="lazy" src="/renewal/images/common/thumbnail/img_thumbnail_sq.webp" data-src="/onepiececg/bccard/jp/products/2026/11/02/n6BUrgF00qf19Z1x/img_item02.webp" alt="『ブースターパック 応答せよ、世界【OP-19】』のBOX画像">
+<img class="lazy" src="/renewal/images/common/thumbnail/img_thumbnail_sq.webp" data-src="/onepiececg/bccard/jp/products/2026/11/02/oPSwPhu3lpoImOVy/img_item01.webp" alt="『ブースターパック 応答せよ、世界【OP-19】』のピロー画像"></div>
+<div class="detailColData">
+                      <dl>
+                        <dt>発売日</dt>
+                        <dd>2027年2月27日(土)</dd>
+                      </dl>
+                      <dl>
+                        <dt>メーカー希望小売価格</dt>
+                        <dd>1パック 220円(税込)</dd>
+                      </dl></div>`;
+
+test("商品ページの上の大きな絵から、キービジュアル・弾のロゴ・パッケージと発売日を取る", () => {
+  const found = parseBannerImages(HERO, "https://www.onepiece-cardgame.com/products/op18.html");
+  const base = "https://www.onepiece-cardgame.com/onepiececg/bccard/jp";
+  assert.deepEqual(found, {
+    title: "ブースターパック 神の支配【OP-18】",
+    releaseDate: "2026-11-21",
+    art: `${base}/products/2026/09/17/5QaRrm0qPipzIQfF/mv.webp`,
+    logo: `${base}/product/2026/11/09/i7XZcCpeS4tT6KAC/logo_product.webp`,
+    pack: `${base}/products/2026/09/17/uqpcLANBkRtwZ4GX/img_item01.webp`,
+  });
+});
+
+test("発売前の弾のページはパッケージ（ピロー）と発売日だけ。キービジュアル・ロゴは空", () => {
+  const found = parseBannerImages(UPCOMING, "https://www.onepiece-cardgame.com/products/op19.html");
+  assert.equal(found.title, "ブースターパック 応答せよ、世界【OP-19】");
+  assert.equal(found.art, null);
+  assert.equal(found.logo, null);
+  assert.equal(found.releaseDate, "2027-02-27");
+  assert.equal(found.pack, "https://www.onepiece-cardgame.com/onepiececg/bccard/jp/products/2026/11/02/oPSwPhu3lpoImOVy/img_item01.webp");
+});
+
+test("中継してよいのは公式サイトの写真の置き場所だけ", () => {
+  const ok = "https://www.onepiece-cardgame.com/onepiececg/bccard/jp/products/2026/09/17/5QaRrm0qPipzIQfF/mv.webp";
+  assert.equal(officialImageUrl(ok), ok);
+  assert.equal(officialImageUrl(`${ok}?_=1`), ok);
+  assert.equal(officialImageUrl("http://www.onepiece-cardgame.com/onepiececg/a.webp"), null);
+  assert.equal(officialImageUrl("https://www.onepiece-cardgame.com.evil.example/onepiececg/a.webp"), null);
+  assert.equal(officialImageUrl("https://www.onepiece-cardgame.com:8443/onepiececg/a.webp"), null);
+  assert.equal(officialImageUrl("https://www.onepiece-cardgame.com/products/op18.html"), null);
+  assert.equal(officialImageUrl("https://www.onepiece-cardgame.com/onepiececg/../admin/a.webp"), null);
+  assert.equal(officialImageUrl("not a url"), null);
+});
+
+test("発売日は上の大きな絵、商品の情報（新しい作り・古い弾の作り）の順に読む。日まで決まっていなければ空", () => {
+  assert.equal(parseReleaseDate(HERO), "2026-11-21");
+  assert.equal(parseReleaseDate(UPCOMING), "2027-02-27");
+  assert.equal(parseReleaseDate('<div class="prodStatusBox">\n<h4 class="prodStatusTit">発売日</h4>\n<div class="prodStatusContents">2024.02.24(土)</div>'), "2024-02-24");
+  assert.equal(parseReleaseDate("<dl><dt>発売日</dt><dd>2027年春予定</dd></dl>"), null);
+  assert.equal(parseReleaseDate("<p>2/24(土)発売の『500年後の未来』</p>"), null);
+});
+

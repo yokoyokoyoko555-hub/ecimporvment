@@ -22,6 +22,7 @@ import { ShopifySlides } from "./shopify-slides";
 
 type BatchOption = { id: string; label: string; cardCount: number };
 type BatchInfo = { set_name: string; set_code: string | null; source_type: string };
+type OfficialFound = { title: string; url: string; releaseDate: string | null; art: string | null; logo: string | null; pack: string | null };
 
 const TARGETS: BannerTarget[] = ["ochanoko", "shopify"];
 const TEXT_KEYS: (keyof BannerTexts)[] = ["game", "title", "code", "badge"];
@@ -54,8 +55,18 @@ async function cutoutFile(file: File | undefined): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob ?? file), "image/png"));
 }
 
+/** 公式サイトの写真を、CardFlow の中継を通して読む（canvas から書き出せるように）。取れなければ null */
+async function officialFile(src: string | null) {
+  if (!src) return null;
+  const response = await fetch(`/api/banners/official/image?src=${encodeURIComponent(src)}`).catch(() => null);
+  if (!response?.ok) return null;
+  const blob = await response.blob();
+  if (!/^image\/(png|jpeg|webp)$/.test(blob.type)) return null;
+  return new File([blob], src.split("/").pop() || "official", { type: blob.type });
+}
+
 /** 背景を抜いた画像の、確かめ用の小さな表示（市松模様の上に置く） */
-function CutoutPreview({ blob }: { blob: Blob | null }) {
+function CutoutPreview({ blob, alt = "背景を抜いた画像" }: { blob: Blob | null; alt?: string }) {
   const [url, setUrl] = useState("");
   useEffect(() => {
     if (!blob) return setUrl("");
@@ -65,7 +76,7 @@ function CutoutPreview({ blob }: { blob: Blob | null }) {
   }, [blob]);
   if (!url) return null;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img className="bannerCutout" src={url} alt="背景を抜いた画像" />;
+  return <img className="bannerCutout" src={url} alt={alt} />;
 }
 
 // 画像は同じサイトから読む（よそのサイトの画像だと書き出せない）。一度読んだものは使い回す
@@ -96,6 +107,12 @@ export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }:
   // 弾の公式ロゴ・パッケージ（背景を抜いた PNG。AI に渡す）
   const [titleLogo, setTitleLogo] = useState<Blob | null>(null);
   const [pack, setPack] = useState<Blob | null>(null);
+  // 公式サイトの商品ページ（空なら取込の弾のコードで探す）
+  const [officialUrl, setOfficialUrl] = useState("");
+  const [officialLoading, setOfficialLoading] = useState(false);
+  const [officialNote, setOfficialNote] = useState("");
+  // 今入っているものが公式から取ったものか（別の弾を取り直したとき、前の弾の絵が残って混ざらないように消すため。手で入れたものは消さない）
+  const fromOfficial = useRef({ art: false, logo: false, pack: false, date: false });
   const [batchId, setBatchId] = useState(initialBatch);
   const [batch, setBatch] = useState<BatchInfo | null>(null);
   const [cards, setCards] = useState<BannerCard[]>([]);
@@ -211,6 +228,57 @@ export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }:
     }
   };
 
+  // 公式サイトの商品ページから、キービジュアル・弾のロゴ・パッケージをまとめて入れる（発売日が空なら発売日も）
+  const takeOfficial = async () => {
+    const pageUrl = officialUrl.trim();
+    const code = batch?.set_code?.trim() ?? "";
+    if (officialLoading || (!pageUrl && !code)) return;
+    setOfficialLoading(true);
+    setOfficialNote("");
+    setError("");
+    try {
+      const response = await fetch(`/api/banners/official?${pageUrl ? `url=${encodeURIComponent(pageUrl)}` : `code=${encodeURIComponent(code)}`}`).catch(() => {
+        throw new Error("CardFlow につながりませんでした。もう一度押してください");
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `公式サイトを読めませんでした（HTTP ${response.status}）`);
+      const found = body as OfficialFound;
+      const [artImage, logoImage, packImage] = await Promise.all([officialFile(found.art), officialFile(found.logo), officialFile(found.pack)]);
+      if (!artImage && !logoImage && !packImage && !found.releaseDate)
+        throw new Error(`「${found.title || found.url}」のページに、使える写真も発売日もありませんでした。手で入れてください`);
+      const mark = fromOfficial.current;
+      if (artImage || mark.art) {
+        setArtFile(artImage);
+        setArt(artImage ? await loadFile(artImage) : null);
+        mark.art = Boolean(artImage);
+      }
+      if (logoImage || mark.logo) {
+        setTitleLogo(logoImage ? await cutoutFile(logoImage) : null);
+        mark.logo = Boolean(logoImage);
+      }
+      if (packImage || mark.pack) {
+        setPack(packImage ? await cutoutFile(packImage) : null);
+        mark.pack = Boolean(packImage);
+      }
+      // 発売日は、空か公式から入れたものだけ書き換える（手で入れた日は変えない）
+      const dated = Boolean(found.releaseDate && (!releaseDate || mark.date));
+      if (dated || mark.date) {
+        changeDate(dated ? found.releaseDate! : "");
+        mark.date = dated;
+      }
+      const got = [artImage && "キービジュアル", logoImage && "ロゴ", packImage && "パッケージ", dated && "発売日"].filter(Boolean);
+      const missing = [!artImage && "キービジュアル", !logoImage && "ロゴ", !packImage && "パッケージ"].filter(Boolean);
+      setOfficialNote(
+        (got.length ? `「${found.title}」の${got.join("・")}を公式から入れました。` : `「${found.title}」から入れたものはありません。`) +
+          (missing.length ? `${missing.join("・")}は公式のページにまだありません（発売前の弾など）。手で入れてください。` : ""),
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "公式サイトを読めませんでした");
+    } finally {
+      setOfficialLoading(false);
+    }
+  };
+
   const changeDate = (value: string) => {
     setReleaseDate(value);
     setTexts((current) =>
@@ -280,10 +348,40 @@ export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }:
         {pattern !== "youtube" && (
           <label className="bannerField">
             <span>発売日</span>
-            <input type="date" value={releaseDate} onChange={(event) => changeDate(event.target.value)} />
+            <input
+              type="date"
+              value={releaseDate}
+              onChange={(event) => {
+                fromOfficial.current.date = false;
+                changeDate(event.target.value);
+              }}
+            />
           </label>
         )}
         <div className="bannerUploads">
+          <div className="bannerOfficial">
+            <label className="bannerField">
+              <span>
+                ワンピースカード公式の商品ページ（キービジュアル・ロゴ・パッケージと発売日をまとめて取ります。空のときは弾のコード
+                {batch?.set_code ? `「${batch.set_code}」` : ""}で探します）
+              </span>
+              <input
+                type="url"
+                value={officialUrl}
+                placeholder="https://www.onepiece-cardgame.com/products/op18.html"
+                onChange={(event) => setOfficialUrl(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={officialLoading || (!officialUrl.trim() && !batch?.set_code?.trim())}
+              onClick={() => void takeOfficial()}
+            >
+              {officialLoading ? "取っています…" : "公式から画像を取る"}
+            </button>
+            {officialNote && <p className="subtitle">{officialNote}</p>}
+          </div>
           <label className="bannerField">
             <span>キービジュアル（AI の元にする絵）</span>
             <input
@@ -291,22 +389,38 @@ export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }:
               accept="image/png,image/jpeg,image/webp"
               onChange={async (event) => {
                 const file = event.target.files?.[0];
+                fromOfficial.current.art = false;
                 setArtFile(file ?? null);
                 setArt(await loadFile(file));
               }}
             />
+            <CutoutPreview blob={artFile} alt="キービジュアル" />
           </label>
           {pattern !== "youtube" && (
             <label className="bannerField">
               <span>弾の公式ロゴ（白い地は自動で抜いて AI に渡します）</span>
-              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={async (event) => setTitleLogo(await cutoutFile(event.target.files?.[0]))} />
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={async (event) => {
+                  fromOfficial.current.logo = false;
+                  setTitleLogo(await cutoutFile(event.target.files?.[0]));
+                }}
+              />
               <CutoutPreview blob={titleLogo} />
             </label>
           )}
           {pattern !== "youtube" && (
             <label className="bannerField">
               <span>パッケージの画像（白い地は自動で抜いて AI に渡します）</span>
-              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={async (event) => setPack(await cutoutFile(event.target.files?.[0]))} />
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={async (event) => {
+                  fromOfficial.current.pack = false;
+                  setPack(await cutoutFile(event.target.files?.[0]));
+                }}
+              />
               <CutoutPreview blob={pack} />
             </label>
           )}
