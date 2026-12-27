@@ -209,3 +209,12 @@ export function bannerFileName(code: string, target: BannerTarget) {
   const safe = (code || "banner").replace(/[^A-Za-z0-9_-]+/g, "");
   return `${safe || "banner"}_${target}.jpg`;
 }
+
+/**
+ * 弾のコード（OP18・op-18・ST-37）から、Shopify の弾の一覧のパス（/collections/op-18）を作る。
+ * 一覧の handle は「小文字の種類-2桁の番号」（lib/shopify-set-collections.ts）。形が違えば空
+ */
+export function setCollectionPath(code: string) {
+  const match = code.trim().toUpperCase().match(/^([A-Z]+)-?(\d{1,3})$/);
+  return match ? `/collections/${match[1].toLowerCase()}-${match[2].padStart(2, "0")}` : "";
+}

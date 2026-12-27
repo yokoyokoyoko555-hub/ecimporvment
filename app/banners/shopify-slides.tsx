@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { setCollectionPath } from "@/lib/banner";
 
 type SlideView = { id: string; kind: "set" | "youtube" | "other"; code: string; link: string; heading: string; thumb: string };
 type Target = { mode: "replace"; id: string } | { mode: "add"; index: number };
@@ -15,7 +16,9 @@ const targetValue = (target: Target) => (target.mode === "replace" ? target.id :
 export function ShopifySlides({ kind, code, ready, canSend, getImage }: { kind: "set" | "youtube"; code: string; ready: boolean; canSend: boolean; getImage: () => Promise<Blob | null> }) {
   const [slides, setSlides] = useState<SlideView[] | null>(null);
   const [choice, setChoice] = useState("");
-  const [link, setLink] = useState("");
+  // 押したときに開くページ。弾のバナーはふだん今の弾の一覧（弾を変えたらついていく）。手で書いたら、その弾（YouTube）のあいだだけそれを使う
+  const linkKey = kind === "youtube" ? "youtube" : `set:${code}`;
+  const [customLink, setCustomLink] = useState<{ key: string; value: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   // 並べ替え中の並び（slides の id）。店の並びと同じなら null
@@ -79,7 +82,8 @@ export function ShopifySlides({ kind, code, ready, canSend, getImage }: { kind: 
     }
   }
 
-  const defaultLink = kind === "set" && code ? `/collections/${code.toLowerCase()}` : "";
+  const defaultLink = kind === "set" ? setCollectionPath(code) : "";
+  const link = customLink && customLink.key === linkKey ? customLink.value : defaultLink;
 
   async function load() {
     setBusy(true);
@@ -91,7 +95,6 @@ export function ShopifySlides({ kind, code, ready, canSend, getImage }: { kind: 
       setSlides(body.slides);
       setChoice(targetValue(body.suggested));
       setOrder(null);
-      setLink((current) => current || defaultLink);
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : "読めませんでした", error: true });
     } finally {
@@ -103,7 +106,8 @@ export function ShopifySlides({ kind, code, ready, canSend, getImage }: { kind: 
     if (!slides || !choice || busy || !canSend) return;
     const replacing = slides.find((slide) => slide.id === choice);
     const what = replacing ? `「${replacing.code || KIND_LABEL[replacing.kind]}」のスライドと差し替えます` : "新しいスライドとして足します";
-    if (!confirm(`Shopify のトップに、今のバナーを出します（${what}）。店にすぐ出ます。よろしいですか？`)) return;
+    const goes = link.trim() ? `押すと ${link.trim()} を開きます` : "押すと全商品の一覧を開きます";
+    if (!confirm(`Shopify のトップに、今のバナーを出します（${what}。${goes}）。店にすぐ出ます。よろしいですか？`)) return;
     setBusy(true);
     setMessage({ text: "Shopify に上げています…（30秒ほど）" });
     try {
@@ -168,8 +172,8 @@ export function ShopifySlides({ kind, code, ready, canSend, getImage }: { kind: 
             </div>
           )}
           <label className="bannerField">
-            <span>押したときに開くページ（{kind === "youtube" ? "YouTube の動画の URL" : "弾の一覧"}）</span>
-            <input value={link} placeholder={kind === "youtube" ? "https://www.youtube.com/watch?v=..." : "/collections/op-19"} onChange={(event) => setLink(event.target.value)} />
+            <span>押したときに開くページ（{kind === "youtube" ? "YouTube の動画の URL" : "弾の一覧。弾を選び直すと、その弾の一覧に変わります"}）</span>
+            <input value={link} placeholder={kind === "youtube" ? "https://www.youtube.com/watch?v=..." : "/collections/op-19"} onChange={(event) => setCustomLink({ key: linkKey, value: event.target.value })} />
           </label>
           <button
             type="button"

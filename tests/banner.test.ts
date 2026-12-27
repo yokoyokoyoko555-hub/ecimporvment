@@ -141,3 +141,13 @@ test("バナーの弾の選び方: タイトルごとに分け、ワンピース
   assert.deepEqual(groups[1].batches.map((batch) => batch.label), ["BT-21 デジモン新弾", "BT-20 デジモン前の弾", "EX-09 デジモンエクストラ"]);
 });
 
+test("弾の一覧のパス: OP18・op-18・ST-37 を Shopify の handle（op-18・st-37）にそろえる。形が違えば空", async () => {
+  const { setCollectionPath } = await import("../lib/banner");
+  assert.equal(setCollectionPath("OP18"), "/collections/op-18");
+  assert.equal(setCollectionPath("op-18"), "/collections/op-18");
+  assert.equal(setCollectionPath(" ST-37 "), "/collections/st-37");
+  assert.equal(setCollectionPath("EB4"), "/collections/eb-04");
+  assert.equal(setCollectionPath("PRB-01"), "/collections/prb-01");
+  assert.equal(setCollectionPath(""), "");
+  assert.equal(setCollectionPath("手入力"), "");
+});
