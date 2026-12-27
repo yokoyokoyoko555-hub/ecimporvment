@@ -58,3 +58,25 @@ test("段が足りない・余分・重なり、店にない一覧、商品の�
   // 同じ一覧のままなら見出しは変えない
   assert.equal(applyHomeRows(group, rows).sections.sale.settings?.title, "★SALE★");
 });
+
+test("段を足す・消す: 足した段は商品の段の形で新しい key、消した段はなくなる。お知らせは消せない。足した段は一覧が要る", () => {
+  const group = home();
+  const rows = [
+    { key: "news" }, { key: "new:1", collection: "ST-37" }, { key: "op_18" }, { key: "psa_graded" }, { key: "new:2", collection: "st-38", disabled: true },
+  ];
+  const next = applyHomeRows(group, rows, new Set(["op-18", "sale", "psa-graded", "st-37", "st-38"]), ["sale"], (i) => `added_${i}`);
+  assert.deepEqual(next.order, ["news", "added_1", "op_18", "psa_graded", "added_4"]);
+  assert.equal(next.sections.sale, undefined);
+  assert.deepEqual(next.sections.added_1, { type: "binks-products", settings: { title: "", collection: "st-37", limit: 12, show_empty: false } });
+  assert.equal((next.sections.added_4 as { disabled?: boolean }).disabled, true);
+  // もとの形は変えない
+  assert.deepEqual(group.order, ["news", "op_18", "sale", "psa_graded"]);
+  // 消す段と残す段の両方にある・どちらにもない段がある → ほかで変わったとみて止める
+  assert.throws(() => applyHomeRows(group, [{ key: "news" }, { key: "op_18" }, { key: "sale" }, { key: "psa_graded" }], undefined, ["sale"]), /読み直して/);
+  assert.throws(() => applyHomeRows(group, [{ key: "news" }, { key: "op_18" }], undefined, ["sale"]), /読み直して/);
+  assert.throws(() => applyHomeRows(group, [{ key: "op_18" }, { key: "sale" }, { key: "psa_graded" }], undefined, ["news"]), /商品の段だけ/);
+  assert.throws(() => applyHomeRows(group, [...all(group), { key: "new:1", collection: "" }]), /一覧を選んで/);
+  assert.throws(() => applyHomeRows(group, [...all(group), { key: "new:1", collection: "op-99" }], new Set(["op-18"])), /店にありません/);
+  const many = Array.from({ length: 22 }, (_, i) => ({ key: `new:${i}`, collection: "op-18" }));
+  assert.throws(() => applyHomeRows(group, [...all(group), ...many]), /25 段まで/);
+});

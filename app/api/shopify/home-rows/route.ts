@@ -4,7 +4,7 @@ import { applyHomeRows, listCollections, readHome, writeHome, type HomeRowChange
 
 export const maxDuration = 60;
 
-// バナーの画面: Shopify のトップページの商品の段を読む（GET）・入れ替え／並べ替え／出す・隠すを保存する（PUT）
+// バナーの画面: Shopify のトップページの商品の段を読む（GET）・入れ替え／並べ替え／出す・隠す／足す・消すを保存する（PUT）
 const fail = (error: unknown) => {
   console.error("Shopify のトップページ", error);
   return NextResponse.json({ error: error instanceof Error ? error.message : "Shopify のトップページを扱えませんでした" }, { status: 502 });
@@ -22,8 +22,10 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   if (!shopifyReady()) return NextResponse.json({ error: "Shopify の鍵が設定されていません" }, { status: 503 });
-  const body = (await request.json().catch(() => ({}))) as { rows?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { rows?: unknown; removed?: unknown };
   const rows = Array.isArray(body.rows) ? body.rows : null;
+  const removed = body.removed === undefined ? [] : Array.isArray(body.removed) && body.removed.every((key) => typeof key === "string") ? (body.removed as string[]) : null;
+  if (!removed) return NextResponse.json({ error: "消す段の形が正しくありません" }, { status: 400 });
   if (!rows || !rows.every((row) => row && typeof row === "object" && typeof (row as HomeRowChange).key === "string"))
     return NextResponse.json({ error: "段がありません" }, { status: 400 });
   const changes = (rows as Record<string, unknown>[]).map((row) => ({
@@ -36,7 +38,7 @@ export async function PUT(request: Request) {
     const [{ themeId, group }, collections] = await Promise.all([readHome(), listCollections()]);
     let next;
     try {
-      next = applyHomeRows(group, changes, new Set(collections.map((collection) => collection.handle)));
+      next = applyHomeRows(group, changes, new Set(collections.map((collection) => collection.handle)), removed);
     } catch (error) {
       return NextResponse.json({ error: error instanceof Error ? error.message : "直せません" }, { status: 409 });
     }
