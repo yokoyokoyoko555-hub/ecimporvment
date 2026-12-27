@@ -518,11 +518,13 @@ export function BannerMaker({ titles, initialBatch, ai, shopifyReady = false }: 
               </button>
             </div>
             <canvas ref={(element) => { canvases.current[target] = element; }} aria-label={`${BANNER_SIZES[target].label}のバナー`} />
-            {target === "shopify" && texts && (pattern === "youtube" || aiArt) && (
+            {/* スライドの欄は AI の絵がなくても開ける（並べ替え・消すだけでも使う）。今のバナーを出すのは絵ができてから */}
+            {target === "shopify" && (
               <ShopifySlides
                 kind={pattern === "youtube" ? "youtube" : "set"}
-                code={(batch?.set_code || texts.shopify.code || "").trim()}
+                code={(batch?.set_code || texts?.shopify.code || "").trim()}
                 ready={shopifyReady}
+                canSend={!!texts && (pattern === "youtube" || !!aiArt)}
                 getImage={() => new Promise((resolve) => {
                   const canvas = canvases.current.shopify;
                   if (!canvas) return resolve(null);

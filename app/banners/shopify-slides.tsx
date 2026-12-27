@@ -8,8 +8,11 @@ type Target = { mode: "replace"; id: string } | { mode: "add"; index: number };
 const KIND_LABEL = { set: "弾", youtube: "YouTube", other: "店の案内" } as const;
 const targetValue = (target: Target) => (target.mode === "replace" ? target.id : `add:${target.index}`);
 
-/** Shopify のトップのスライドに、今のバナー（Shopify 2160×840）を入れる。ふだんは差し替え（弾は3枚まで・YouTube は1枚） */
-export function ShopifySlides({ kind, code, ready, getImage }: { kind: "set" | "youtube"; code: string; ready: boolean; getImage: () => Promise<Blob | null> }) {
+/**
+ * Shopify のトップのスライドに、今のバナー（Shopify 2160×840）を入れる。ふだんは差し替え（弾は3枚まで・YouTube は1枚）。
+ * canSend が false（AI の絵がまだ）でも、読む・並べ替え・消すはできる
+ */
+export function ShopifySlides({ kind, code, ready, canSend, getImage }: { kind: "set" | "youtube"; code: string; ready: boolean; canSend: boolean; getImage: () => Promise<Blob | null> }) {
   const [slides, setSlides] = useState<SlideView[] | null>(null);
   const [choice, setChoice] = useState("");
   const [link, setLink] = useState("");
@@ -97,7 +100,7 @@ export function ShopifySlides({ kind, code, ready, getImage }: { kind: "set" | "
   }
 
   async function send() {
-    if (!slides || !choice || busy) return;
+    if (!slides || !choice || busy || !canSend) return;
     const replacing = slides.find((slide) => slide.id === choice);
     const what = replacing ? `「${replacing.code || KIND_LABEL[replacing.kind]}」のスライドと差し替えます` : "新しいスライドとして足します";
     if (!confirm(`Shopify のトップに、今のバナーを出します（${what}）。店にすぐ出ます。よろしいですか？`)) return;
@@ -168,9 +171,16 @@ export function ShopifySlides({ kind, code, ready, getImage }: { kind: "set" | "
             <span>押したときに開くページ（{kind === "youtube" ? "YouTube の動画の URL" : "弾の一覧"}）</span>
             <input value={link} placeholder={kind === "youtube" ? "https://www.youtube.com/watch?v=..." : "/collections/op-19"} onChange={(event) => setLink(event.target.value)} />
           </label>
-          <button type="button" className="button" disabled={busy || !choice || !!order} title={order ? "先に並びを保存するか、元に戻してください" : undefined} onClick={() => void send()}>
+          <button
+            type="button"
+            className="button"
+            disabled={busy || !choice || !!order || !canSend}
+            title={!canSend ? "先に AI で絵を作ってください" : order ? "先に並びを保存するか、元に戻してください" : undefined}
+            onClick={() => void send()}
+          >
             {busy ? "出しています…" : "Shopify のトップに出す"}
           </button>
+          {!canSend && <p className="subtitle">今のバナーを出すのは、上の「AIで絵を作る」で絵ができてからです。並べ替え・消すはこのままできます。</p>}
         </>
       )}
       {message && <p className={message.error ? "bannerError" : "subtitle"}>{message.text}</p>}
