@@ -115,3 +115,26 @@ test("混んでいる（429・503）・通信の失敗は待ってやり直す�
   await assert.rejects(shopifyGraphql("{shop{id}}", {}, down.fake), /503/);
   assert.equal(down.count(), 4);
 });
+
+test("権限がないと言われたら、トークンを1回だけ取り直す（アプリに権限を足す前に取ったトークンを使い続けない）", async () => {
+  process.env.SHOPIFY_SHOP = "shop"; process.env.SHOPIFY_CLIENT_ID = "id"; process.env.SHOPIFY_CLIENT_SECRET = "secret"; process.env.SHOPIFY_LOCATION_ID = "1";
+  let tokens = 0;
+  const fake = (grantAfter: number) => (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith("/oauth/access_token")) { tokens += 1; return new Response(JSON.stringify({ access_token: `t${tokens}`, expires_in: 86400 })); }
+    const token = (init?.headers as Record<string, string>)["X-Shopify-Access-Token"];
+    if (Number(token.slice(1)) < grantAfter)
+      return new Response(JSON.stringify({ errors: [{ message: "Access denied for themes field.", extensions: { code: "ACCESS_DENIED" } }] }));
+    return new Response(JSON.stringify({ data: { ok: true } }));
+  }) as typeof fetch;
+
+  // ためておいたトークン（権限を足す前）→ 取り直したトークンで通る
+  const before = tokens;
+  await shopifyGraphql("{ ok }", {}, fake(0));
+  const start = tokens;
+  assert.deepEqual(await shopifyGraphql("{ ok }", {}, fake(start + 1)), { ok: true });
+  assert.equal(tokens, start + 1);
+  assert.ok(tokens > before);
+  // 取り直しても権限がなければ、1回でやめて権限がないと伝える
+  await assert.rejects(shopifyGraphql("{ ok }", {}, fake(Infinity)), /権限がありません/);
+  assert.equal(tokens, start + 2);
+});

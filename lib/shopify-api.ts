@@ -42,6 +42,9 @@ const isMutation = (query: string) => /^\s*mutation\b/.test(query);
  */
 export async function shopifyGraphql<T>(query: string, variables: Record<string, unknown> = {}, request: typeof fetch = fetch): Promise<T> {
   const MAX = 4;
+  // 権限が足りないと言われたら、トークンを 1 回だけ取り直す（権限はトークンを取った時点のもの。
+  // アプリに権限を足しても、ためておいた古いトークンには入っていない。最大 24 時間使い続けてしまうため）
+  let renewed = false;
   for (let attempt = 1; ; attempt += 1) {
     const wait = () => sleep(attempt * retryWait.ms);
     let response: Response;
@@ -72,6 +75,8 @@ export async function shopifyGraphql<T>(query: string, variables: Record<string,
     }
     if (errors.length) {
       const denied = errors.some((error) => error.extensions?.code === "ACCESS_DENIED");
+      // 権限がないときは Shopify は何もしていないので、商品を作る・変える問い合わせでもやり直してよい
+      if (denied && !renewed) { renewed = true; cached = null; continue; }
       throw new ShopifyApiError(denied ? `Shopifyの連携アプリに権限がありません: ${errors[0].message}` : errors.map((error) => error.message).join(" / ").slice(0, 300));
     }
     return body.data as T;
