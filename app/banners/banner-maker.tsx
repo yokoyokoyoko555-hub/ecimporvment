@@ -8,6 +8,7 @@ import {
   MAX_BANNER_CARDS,
   bannerFileName,
   defaultTexts,
+  type BannerTitleGroup,
   pickFeaturedCards,
   releaseBadge,
   textFieldLabels,
@@ -20,7 +21,6 @@ import { drawBanner, type BannerImages } from "@/lib/banner-draw";
 import { hasTransparentEdge, removeWhiteBackground } from "@/lib/banner-cutout";
 import { ShopifySlides } from "./shopify-slides";
 
-type BatchOption = { id: string; label: string; cardCount: number };
 type BatchInfo = { set_name: string; set_code: string | null; source_type: string };
 type OfficialFound = { title: string; url: string; releaseDate: string | null; art: string | null; logo: string | null; pack: string | null };
 
@@ -95,7 +95,7 @@ function loadImage(src: string) {
   return imageCache.get(src)!;
 }
 
-export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }: { batches: BatchOption[]; initialBatch: string; ai: { ready: boolean; model: string }; shopifyReady?: boolean }) {
+export function BannerMaker({ titles, initialBatch, ai, shopifyReady = false }: { titles: BannerTitleGroup[]; initialBatch: string; ai: { ready: boolean; model: string }; shopifyReady?: boolean }) {
   const [pattern, setPattern] = useState<BannerPattern>("booster");
   const [releaseDate, setReleaseDate] = useState("");
   const [art, setArt] = useState<HTMLImageElement | null>(null);
@@ -114,7 +114,12 @@ export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }:
   // 今入っているものが公式から取ったものか（別の弾を取り直したとき、前の弾の絵が残って混ざらないように消すため。手で入れたものは消さない）
   const fromOfficial = useRef({ art: false, logo: false, pack: false, date: false });
   const [batchId, setBatchId] = useState(initialBatch);
+  // タイトル（ワンピース・デジモンなど）を選んでから、そのタイトルの弾を選ぶ
+  const [titleKey, setTitleKey] = useState(() => titles.find((title) => title.batches.some((option) => option.id === initialBatch))?.key ?? titles[0]?.key ?? "");
+  const titleBatches = titles.find((title) => title.key === titleKey)?.batches ?? [];
   const [batch, setBatch] = useState<BatchInfo | null>(null);
+  // 公式から画像を取るとき、URL が空なら使う弾のコード（ワンピースの弾だけ。公式から取れるのはワンピースカードだけ）
+  const officialCode = titleKey === "onepiece" ? batch?.set_code?.trim() ?? "" : "";
   const [cards, setCards] = useState<BannerCard[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [texts, setTexts] = useState<Record<BannerTarget, BannerTexts> | null>(null);
@@ -231,7 +236,7 @@ export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }:
   // 公式サイトの商品ページから、キービジュアル・弾のロゴ・パッケージをまとめて入れる（発売日が空なら発売日も）
   const takeOfficial = async () => {
     const pageUrl = officialUrl.trim();
-    const code = batch?.set_code?.trim() ?? "";
+    const code = officialCode;
     if (officialLoading || (!pageUrl && !code)) return;
     setOfficialLoading(true);
     setOfficialNote("");
@@ -335,16 +340,35 @@ export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }:
             </label>
           ))}
         </div>
-        <label className="bannerField">
-          <span>取込（カードの写真を使う弾）</span>
-          <select value={batchId} onChange={(event) => setBatchId(event.target.value)}>
-            {batches.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}（{option.cardCount}枚）
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="bannerPick">
+          <label className="bannerField">
+            <span>タイトル</span>
+            <select
+              value={titleKey}
+              onChange={(event) => {
+                const next = event.target.value;
+                setTitleKey(next);
+                setBatchId(titles.find((title) => title.key === next)?.batches[0]?.id ?? "");
+              }}
+            >
+              {titles.map((title) => (
+                <option key={title.key} value={title.key}>
+                  {title.name}（{title.batches.length}弾）
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="bannerField">
+            <span>弾（カードの写真を使う取込）</span>
+            <select value={batchId} onChange={(event) => setBatchId(event.target.value)}>
+              {titleBatches.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}（{option.cardCount}枚）
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         {pattern !== "youtube" && (
           <label className="bannerField">
             <span>発売日</span>
@@ -362,8 +386,8 @@ export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }:
           <div className="bannerOfficial">
             <label className="bannerField">
               <span>
-                ワンピースカード公式の商品ページ（キービジュアル・ロゴ・パッケージと発売日をまとめて取ります。空のときは弾のコード
-                {batch?.set_code ? `「${batch.set_code}」` : ""}で探します）
+                ワンピースカード公式の商品ページ（キービジュアル・ロゴ・パッケージと発売日をまとめて取ります
+                {officialCode ? `。空のときは弾のコード「${officialCode}」で探します` : ""}）
               </span>
               <input
                 type="url"
@@ -375,7 +399,7 @@ export function BannerMaker({ batches, initialBatch, ai, shopifyReady = false }:
             <button
               type="button"
               className="button secondary"
-              disabled={officialLoading || (!officialUrl.trim() && !batch?.set_code?.trim())}
+              disabled={officialLoading || (!officialUrl.trim() && !officialCode)}
               onClick={() => void takeOfficial()}
             >
               {officialLoading ? "取っています…" : "公式から画像を取る"}

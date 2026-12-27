@@ -7,6 +7,7 @@
 .bannerField{display:grid;gap:5px;font-size:13px}
 .bannerField span{color:var(--muted);font-weight:700}
 .bannerField input,.bannerField select{padding:9px 11px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+.bannerPick{display:grid;grid-template-columns:minmax(180px,1fr) minmax(260px,2fr);gap:12px}
 .bannerUploads{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
 .bannerOfficial{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;gap:8px 10px;align-items:end}
 .bannerOfficial .subtitle{grid-column:1/-1;margin:0}
@@ -53,3 +54,4 @@
 .bannerHomeMain select{border:1px solid #cfd8d4;border-radius:6px;padding:6px 8px;font:inherit;max-width:520px}
 .bannerHomeMain small{color:var(--muted);font-size:12px}
 .bannerHomeShow{display:flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap}
+@media (max-width:700px){.bannerPick{grid-template-columns:1fr}}

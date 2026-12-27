@@ -79,6 +79,54 @@ export function plainSetName(setName: string, setCode: string | null) {
   return name || setName;
 }
 
+// ---- バナーの画面の「タイトル」→「弾」の選び方 ----
+export type BannerBatchOption = { id: string; label: string; cardCount: number };
+export type BannerTitleGroup = { key: string; name: string; batches: BannerBatchOption[] };
+type BatchRow = { id: string; set_name: string; set_code: string | null; card_count: number; source_type: string; title_key: string; title_name: string; created_at: string };
+
+// 弾の種類の並び: ブースター（ワンピースの OP・デジモンの BT）→エクストラ（EB・EX）→スターター（ST）→そのほか（アルファベット順）
+const CODE_KIND_ORDER = ["OP", "BT", "EB", "EX", "ST"];
+const FIRST_TITLE = "onepiece";
+
+/** 弾のコードの種類と番号（OP-18 → OP・18）。読めなければ null */
+function codeParts(code: string | null) {
+  const match = (code ?? "").normalize("NFKC").toUpperCase().match(/^([A-Z]+)\s*-?\s*(\d+)/);
+  return match ? { kind: match[1], number: Number(match[2]) } : null;
+}
+const kindRank = (kind: string) => (CODE_KIND_ORDER.includes(kind) ? CODE_KIND_ORDER.indexOf(kind) : CODE_KIND_ORDER.length);
+
+/** 取込を「タイトル」（ワンピース・デジモンなど）ごとに分け、弾は種類ごとに番号の新しい順に並べる。
+ *  タイトルはワンピースを先に、ほかは新しく取り込んだ順。弾のコードがない取込は最後に、新しく取り込んだ順 */
+export function groupBannerBatches(batches: BatchRow[]): BannerTitleGroup[] {
+  const groups = new Map<string, { name: string; latest: string; rows: BatchRow[] }>();
+  for (const batch of batches) {
+    const group = groups.get(batch.title_key) ?? { name: batch.title_name || batch.title_key, latest: batch.created_at, rows: [] };
+    if (batch.created_at > group.latest) group.latest = batch.created_at;
+    group.rows.push(batch);
+    groups.set(batch.title_key, group);
+  }
+  return [...groups.entries()]
+    .sort(([keyA, a], [keyB, b]) => Number(keyB === FIRST_TITLE) - Number(keyA === FIRST_TITLE) || b.latest.localeCompare(a.latest))
+    .map(([key, group]) => ({
+      key,
+      name: group.name,
+      batches: group.rows
+        .sort((a, b) => {
+          const left = codeParts(a.set_code);
+          const right = codeParts(b.set_code);
+          if (left && right && left.kind !== right.kind) return kindRank(left.kind) - kindRank(right.kind) || left.kind.localeCompare(right.kind);
+          if (left && right && left.number !== right.number) return right.number - left.number;
+          if (Boolean(left) !== Boolean(right)) return left ? -1 : 1;
+          return b.created_at.localeCompare(a.created_at);
+        })
+        .map((batch) => ({
+          id: batch.id,
+          label: `${batch.set_code ? `${batch.set_code} ` : ""}${plainSetName(batch.set_name, batch.set_code)}${batch.source_type.startsWith("manual:") ? "（手入力）" : ""}`,
+          cardCount: batch.card_count,
+        })),
+    }));
+}
+
 const GAME_LABELS: Record<string, string> = {
   onepiece: "ONE PIECE CARD GAME",
   digimon: "DIGIMON CARD GAME",

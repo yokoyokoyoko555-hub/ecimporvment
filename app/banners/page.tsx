@@ -1,5 +1,6 @@
 import { listBatches } from "@/lib/repository";
 import { aiConfig } from "@/lib/banner-ai";
+import { groupBannerBatches } from "@/lib/banner";
 import { shopifyReady } from "@/lib/shopify-api";
 import { BannerMaker } from "./banner-maker";
 import { ShopifyHomeRows } from "./shopify-home-rows";
@@ -9,7 +10,8 @@ export const dynamic = "force-dynamic";
 
 // バナーを作る（新弾ブースター・新スターターの発売、YouTube の告知。おちゃのこ 1080×420・Shopify 2160×840）
 export default async function BannersPage({ searchParams }: { searchParams: Promise<{ batch?: string }> }) {
-  const batches = (await listBatches(100)).filter((batch) => batch.card_count > 0);
+  // 取込は全部出す（タイトル→弾で選ぶので、多くても探せる）
+  const titles = groupBannerBatches((await listBatches(5000)).filter((batch) => batch.card_count > 0));
   const selected = (await searchParams).batch;
   return <>
     <header className="topline">
@@ -20,8 +22,8 @@ export default async function BannersPage({ searchParams }: { searchParams: Prom
       </div>
     </header>
     <BannerMaker
-      batches={batches.map((batch) => ({ id: batch.id, label: `${batch.set_name}${batch.set_code ? `（${batch.set_code}）` : ""}`, cardCount: batch.card_count }))}
-      initialBatch={batches.some((batch) => batch.id === selected) ? selected! : batches[0]?.id ?? ""}
+      titles={titles}
+      initialBatch={titles.some((title) => title.batches.some((batch) => batch.id === selected)) ? selected! : titles[0]?.batches[0]?.id ?? ""}
       ai={{ ready: aiConfig().ready, model: aiConfig().model }}
       shopifyReady={shopifyReady()}
     />

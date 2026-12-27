@@ -4,6 +4,7 @@ import {
   bannerFileName,
   cardLayout,
   defaultTexts,
+  groupBannerBatches,
   isFetchableImageUrl,
   pickFeaturedCards,
   plainSetName,
@@ -105,3 +106,38 @@ test("白い地を抜く: ふちからつながる白は透明に、絵の内側
   assert.equal(data[(1 * width + 1) * 4 + 3], 255);
   assert.equal(hasTransparentEdge(data, width, width), true);
 });
+
+test("バナーの弾の選び方: タイトルごとに分け、ワンピースを先に。弾は種類（OP→EB→ST→そのほか）ごとに番号の新しい順", () => {
+  let order = 0;
+  const row = (title_key: string, set_code: string | null, set_name: string, source_type = title_key) => ({
+    id: `${title_key}-${set_code ?? set_name}-${source_type}`, set_name, set_code, card_count: 10, source_type, title_key,
+    title_name: title_key === "onepiece" ? "ワンピースカード" : "デジモンカードゲーム",
+    created_at: `2026-12-${String(27 - order++).padStart(2, "0")}T00:00:00Z`, // 並べた順に古くなる（いちばん上が新しい取込）
+  });
+  const groups = groupBannerBatches([
+    row("digimon", "BT-21", "デジモン新弾"),
+    row("onepiece", "ST-37", "砂漠の王女と海賊たち"),
+    row("onepiece", "OP-09", "四皇"),
+    row("onepiece", "OP-18", "神の支配【OP-18】"),
+    row("onepiece", null, "プロモーション"),
+    row("onepiece", "PRB-02", "プレミアムブースター"),
+    row("onepiece", "EB-06", "EAST BLUE"),
+    row("onepiece", "OP-18", "神の支配", "manual:onepiece"),
+    row("onepiece", "OP-10", "王族の血統"),
+    row("digimon", "EX-09", "デジモンエクストラ"),
+    row("digimon", "BT-20", "デジモン前の弾"),
+  ]);
+  assert.deepEqual(groups.map((group) => `${group.name}:${group.batches.length}`), ["ワンピースカード:8", "デジモンカードゲーム:3"]);
+  assert.deepEqual(groups[0].batches.map((batch) => batch.label), [
+    "OP-18 神の支配",
+    "OP-18 神の支配（手入力）",
+    "OP-10 王族の血統",
+    "OP-09 四皇",
+    "EB-06 EAST BLUE",
+    "ST-37 砂漠の王女と海賊たち",
+    "PRB-02 プレミアムブースター",
+    "プロモーション",
+  ]);
+  assert.deepEqual(groups[1].batches.map((batch) => batch.label), ["BT-21 デジモン新弾", "BT-20 デジモン前の弾", "EX-09 デジモンエクストラ"]);
+});
+
