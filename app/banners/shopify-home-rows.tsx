@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { groupCollections } from "@/lib/collection-groups";
 
 type Row = { key: string; type: string; collection: string; title: string; limit: number; disabled: boolean };
 type Collection = { handle: string; title: string; count: number };
@@ -21,6 +22,7 @@ export function ShopifyHomeRows({ ready }: { ready: boolean }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const byHandle = useMemo(() => new Map(collections.map((collection) => [collection.handle, collection])), [collections]);
+  const groups = useMemo(() => groupCollections(collections), [collections]);
   const dirty = !!saved && !!rows && !same(saved, rows);
 
   function take(body: { rows: Row[]; collections: Collection[] }) {
@@ -127,8 +129,12 @@ export function ShopifyHomeRows({ ready }: { ready: boolean }) {
                     {row.type === "binks-products" ? (
                       <select value={row.collection} disabled={busy} onChange={(event) => change(index, { collection: event.target.value })} aria-label={`${index + 1}段目に出す一覧`}>
                         {!picked && <option value={row.collection}>{row.collection ? `店にない一覧（${row.collection}）` : isNew ? "（出す一覧を選んでください）" : "（一覧なし）"}</option>}
-                        {collections.map((collection) => (
-                          <option key={collection.handle} value={collection.handle}>{collection.title}（{collection.count}件）</option>
+                        {groups.map((group) => (
+                          <optgroup key={group.label} label={group.label}>
+                            {group.items.map((collection) => (
+                              <option key={collection.handle} value={collection.handle}>{collection.label}</option>
+                            ))}
+                          </optgroup>
                         ))}
                       </select>
                     ) : (
