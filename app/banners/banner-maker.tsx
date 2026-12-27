@@ -369,19 +369,6 @@ export function BannerMaker({ titles, initialBatch, ai, shopifyReady = false }: 
             </select>
           </label>
         </div>
-        {pattern !== "youtube" && (
-          <label className="bannerField">
-            <span>発売日</span>
-            <input
-              type="date"
-              value={releaseDate}
-              onChange={(event) => {
-                fromOfficial.current.date = false;
-                changeDate(event.target.value);
-              }}
-            />
-          </label>
-        )}
         <div className="bannerUploads">
           <div className="bannerOfficial">
             <label className="bannerField">
@@ -406,6 +393,19 @@ export function BannerMaker({ titles, initialBatch, ai, shopifyReady = false }: 
             </button>
             {officialNote && <p className="subtitle">{officialNote}</p>}
           </div>
+          {pattern !== "youtube" && (
+            <label className="bannerField bannerDate">
+              <span>発売日</span>
+              <input
+                type="date"
+                value={releaseDate}
+                onChange={(event) => {
+                  fromOfficial.current.date = false;
+                  changeDate(event.target.value);
+                }}
+              />
+            </label>
+          )}
           <label className="bannerField">
             <span>キービジュアル（AI の元にする絵）</span>
             <input

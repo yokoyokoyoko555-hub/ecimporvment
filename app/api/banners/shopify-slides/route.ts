@@ -2,13 +2,13 @@ import { requireUser } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { shopifyReady } from "@/lib/shopify-api";
 import {
-  applySlide, bannerImageName, reorderSlides, toThemeLink, mainThemeId, readHeaderGroup, readSlides, slideThumbnails, suggestTarget, uploadBannerImage, writeHeaderGroup, type Target,
+  applySlide, bannerImageName, removeSlide, reorderSlides, toThemeLink, mainThemeId, readHeaderGroup, readSlides, slideThumbnails, suggestTarget, uploadBannerImage, writeHeaderGroup, type Target,
 } from "@/lib/shopify-theme-banner";
 
 export const maxDuration = 120;
 const MAX_BYTES = 10 * 1024 * 1024;
 
-// バナーの画面: Shopify のトップのスライドを読む（GET）・差し替える／足す（POST）
+// バナーの画面: Shopify のトップのスライドを読む（GET）・差し替える／足す（POST）・並べ替える（PUT）・消す（DELETE）
 async function current(kind: "set" | "youtube", code: string) {
   const themeId = await mainThemeId();
   const group = await readHeaderGroup(themeId);
@@ -84,6 +84,32 @@ export async function PUT(request: Request) {
       next = reorderSlides(group, body.order as string[]);
     } catch (error) {
       return NextResponse.json({ error: error instanceof Error ? error.message : "並べ替えられません" }, { status: 409 });
+    }
+    await writeHeaderGroup(themeId, next);
+    const after = await current(kind, code);
+    return NextResponse.json({ slides: after.slides, suggested: after.suggested });
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+// 1枚消す（DELETE { id, kind, code }）。画像のファイルは Shopify に残る
+export async function DELETE(request: Request) {
+  const auth = await requireUser(); // middleware を通らない窓口（lib/auth-rules.ts の UPLOAD_PATHS）
+  if ("response" in auth) return auth.response;
+  if (!shopifyReady()) return NextResponse.json({ error: "Shopify の鍵が設定されていません" }, { status: 503 });
+  try {
+    const body = (await request.json().catch(() => ({}))) as { id?: unknown; kind?: unknown; code?: unknown };
+    if (typeof body.id !== "string" || !body.id) return NextResponse.json({ error: "消すスライドがありません" }, { status: 400 });
+    const kind = kindOf(body.kind);
+    const code = String(body.code ?? "").trim().slice(0, 20);
+    // 書く直前に読み直して、そのスライドがまだあるか確かめる
+    const { themeId, group } = await current(kind, code);
+    let next;
+    try {
+      next = removeSlide(group, body.id);
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "消せません" }, { status: 409 });
     }
     await writeHeaderGroup(themeId, next);
     const after = await current(kind, code);

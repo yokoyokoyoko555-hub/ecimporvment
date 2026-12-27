@@ -52,6 +52,30 @@ export function ShopifySlides({ kind, code, ready, getImage }: { kind: "set" | "
     }
   }
 
+  async function remove(slide: SlideView, index: number) {
+    if (busy || order) return;
+    const name = `${index + 1}. ${KIND_LABEL[slide.kind]}${slide.code ? ` ${slide.code}` : ""}`;
+    if (!confirm(`「${name}」のスライドを Shopify のトップから消します。店にすぐ出ます。よろしいですか？`)) return;
+    setBusy(true);
+    setMessage({ text: "消しています…" });
+    try {
+      const response = await fetch("/api/banners/shopify-slides", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: slide.id, kind, code }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `消せませんでした（HTTP ${response.status}）`);
+      setSlides(body.slides);
+      setChoice(targetValue(body.suggested));
+      setMessage({ text: `「${name}」を消しました。店のページを開き直すと見られます。` });
+    } catch (error) {
+      setMessage({ text: error instanceof Error ? error.message : "消せませんでした", error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const defaultLink = kind === "set" && code ? `/collections/${code.toLowerCase()}` : "";
 
   async function load() {
@@ -110,7 +134,7 @@ export function ShopifySlides({ kind, code, ready, getImage }: { kind: "set" | "
       </div>
       {slides && (
         <>
-          <p className="subtitle">差し替えるスライドを選んでください（弾は3枚まで、YouTube は1枚。最初からふだんの差し替え先が選ばれています）。← → で並びも変えられます。</p>
+          <p className="subtitle">差し替えるスライドを選んでください（弾は3枚まで、YouTube は1枚。最初からふだんの差し替え先が選ばれています）。← → で並びを変え、「消す」でスライドを外せます。</p>
           <div className="bannerSlideList" role="radiogroup" aria-label="差し替えるスライド">
             {(shown ?? []).map((slide, index) => (
               <label key={slide.id} className={choice === slide.id ? "bannerSlide picked" : "bannerSlide"}>
@@ -119,6 +143,7 @@ export function ShopifySlides({ kind, code, ready, getImage }: { kind: "set" | "
                   <span className="bannerSlideMove">
                     <button type="button" aria-label="前へ" disabled={busy || index === 0} onClick={(event) => { event.preventDefault(); move(index, -1); }}>←</button>
                     <button type="button" aria-label="後ろへ" disabled={busy || index === (shown?.length ?? 0) - 1} onClick={(event) => { event.preventDefault(); move(index, 1); }}>→</button>
+                    <button type="button" className="bannerSlideRemove" aria-label="このスライドを消す" title={order ? "先に並びを保存するか、元に戻してください" : "このスライドを消す"} disabled={busy || !!order} onClick={(event) => { event.preventDefault(); void remove(slide, index); }}>消す</button>
                   </span>
                 </span>
                 {/* eslint-disable-next-line @next/next/no-img-element */}

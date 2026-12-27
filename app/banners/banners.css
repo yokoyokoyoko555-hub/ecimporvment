@@ -11,6 +11,7 @@
 .bannerUploads{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
 .bannerOfficial{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;gap:8px 10px;align-items:end}
 .bannerOfficial .subtitle{grid-column:1/-1;margin:0}
+.bannerDate{grid-column:1/-1}
 .bannerTexts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
 .bannerTexts fieldset{display:grid;gap:10px;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .bannerTexts legend{font-weight:800;padding:0 6px}
@@ -42,6 +43,7 @@
 .bannerSlideMove{display:flex;gap:4px}
 .bannerSlideMove button{width:28px;height:24px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer;font-size:12px;line-height:1}
 .bannerSlideMove button:disabled{opacity:.35;cursor:default}
+.bannerSlideMove .bannerSlideRemove{width:auto;padding:0 6px;color:#b42318;border-color:#f0c4c0}
 .bannerSlideOrder{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:#fff7e0;font-size:13px}
 .bannerSlide img,.bannerSlideBlank{width:100%;aspect-ratio:2160/840;object-fit:cover;border-radius:4px;background:#eee;display:grid;place-items:center;color:#888}
 .bannerHome{display:grid;gap:12px;padding:18px 22px;margin-top:18px}

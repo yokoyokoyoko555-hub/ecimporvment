@@ -1,6 +1,6 @@
 import { shopifyGraphql } from "./shopify-api";
 
-// バナーの画面から、Shopify のトップのスライド（テーマの sections/header-group.json の binks-slider）に入れる（2026-12-26）。
+// バナーの画面から、Shopify のトップのスライド（テーマの sections/header-group.json の binks-slider）に入れる（2026-12-26）。並べ替え・消すもできる。
 // スライドは「直近3弾ぐらい＋店の案内＋YouTube の宣伝」（ユーザー決定）。ふだんは差し替え:
 //   - 弾のバナー: 同じ弾のスライドがあればそれ、弾のスライドが MAX_SET_SLIDES 枚あれば一番古いもの、なければ弾の先頭に足す
 //   - YouTube のバナー: 前の YouTube のスライド、なければ弾のスライドのあとに足す
@@ -96,6 +96,22 @@ export function reorderSlides(group: HeaderGroup, ids: string[]): HeaderGroup {
   const queue = [...ids];
   const next = order.map((id) => (isSlide(id) ? queue.shift()! : id));
   return { ...group, sections: { ...group.sections, [key]: { ...section, block_order: next } } };
+}
+
+/**
+ * スライドを1枚消した形を返す（ブロックごと外す。Shopify の「ファイル」に上げた画像は残る）。
+ * 見つからなければ、ほかの人が変えたとみて止める
+ */
+export function removeSlide(group: HeaderGroup, id: string): HeaderGroup {
+  const key = sliderKey(group);
+  if (!key) throw new Error("トップのスライドショー（binks-slider）が見つかりません");
+  const section = group.sections[key];
+  if (section.blocks?.[id]?.type !== "slide" || !(section.block_order ?? []).includes(id))
+    throw new Error("消すスライドが見つかりません（ほかの人が変えたかもしれません）。読み直してください");
+  const blocks = { ...(section.blocks ?? {}) };
+  delete blocks[id];
+  const order = (section.block_order ?? []).filter((blockId) => blockId !== id);
+  return { ...group, sections: { ...group.sections, [key]: { ...section, blocks, block_order: order } } };
 }
 
 /** スライドを差し替える・足した形を返す（見出しと文は空: 絵に文字が入っているため） */

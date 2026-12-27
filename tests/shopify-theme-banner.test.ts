@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applySlide, bannerImageName, reorderSlides, classifyImage, parseThemeJson, readSlides, suggestTarget, type HeaderGroup } from "../lib/shopify-theme-banner";
+import { applySlide, bannerImageName, removeSlide, reorderSlides, classifyImage, parseThemeJson, readSlides, suggestTarget, type HeaderGroup } from "../lib/shopify-theme-banner";
 
 const slide = (image: string, link = "/") => ({ type: "slide", settings: { image: `shopify://shop_images/${image}`, heading: "", text: "", link } });
 const group = (images: string[]): HeaderGroup => ({
@@ -74,4 +74,17 @@ test("並べ替え: 今のスライドを全部並べた順にする。足りな
   withOther.sections.slider.blocks!.t = { type: "text", settings: {} };
   withOther.sections.slider.block_order = ["b0", "t", "b1"];
   assert.deepEqual(reorderSlides(withOther, ["b1", "b0"]).sections.slider.block_order, ["b1", "t", "b0"]);
+});
+
+test("消す: ブロックごと外し、ほかのスライドとスライドでないブロックは残す。見つからなければ止める", () => {
+  const base = group(["a.jpg", "b.jpg", "c.jpg"]);
+  base.sections.slider.blocks!.t = { type: "text", settings: {} };
+  base.sections.slider.block_order = ["b0", "t", "b1", "b2"];
+  const removed = removeSlide(base, "b1");
+  assert.deepEqual(removed.sections.slider.block_order, ["b0", "t", "b2"]);
+  assert.equal(removed.sections.slider.blocks!.b1, undefined);
+  assert.deepEqual(readSlides(removed).map((s) => s.id), ["b0", "b2"]);
+  // もとの形は変えない
+  assert.deepEqual(readSlides(base).map((s) => s.id), ["b0", "b1", "b2"]);
+  for (const id of ["x", "t", ""]) assert.throws(() => removeSlide(base, id), /読み直して/);
 });
