@@ -35,4 +35,9 @@
 .bannerSlide{display:grid;gap:6px;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:12px;cursor:pointer}
 .bannerSlide.picked{border-color:#1f6f50;box-shadow:0 0 0 2px #1f6f5033}
 .bannerSlide input{justify-self:start}
+.bannerSlideTop{display:flex;align-items:center;justify-content:space-between}
+.bannerSlideMove{display:flex;gap:4px}
+.bannerSlideMove button{width:28px;height:24px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer;font-size:12px;line-height:1}
+.bannerSlideMove button:disabled{opacity:.35;cursor:default}
+.bannerSlideOrder{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:#fff7e0;font-size:13px}
 .bannerSlide img,.bannerSlideBlank{width:100%;aspect-ratio:2160/840;object-fit:cover;border-radius:4px;background:#eee;display:grid;place-items:center;color:#888}

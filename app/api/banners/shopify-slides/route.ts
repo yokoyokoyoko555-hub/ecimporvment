@@ -1,7 +1,8 @@
+import { requireUser } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { shopifyReady } from "@/lib/shopify-api";
 import {
-  applySlide, bannerImageName, toThemeLink, mainThemeId, readHeaderGroup, readSlides, slideThumbnails, suggestTarget, uploadBannerImage, writeHeaderGroup, type Target,
+  applySlide, bannerImageName, reorderSlides, toThemeLink, mainThemeId, readHeaderGroup, readSlides, slideThumbnails, suggestTarget, uploadBannerImage, writeHeaderGroup, type Target,
 } from "@/lib/shopify-theme-banner";
 
 export const maxDuration = 120;
@@ -23,6 +24,8 @@ const fail = (error: unknown) => {
 };
 
 export async function GET(request: Request) {
+  const auth = await requireUser(); // middleware を通らない窓口（lib/auth-rules.ts の UPLOAD_PATHS）
+  if ("response" in auth) return auth.response;
   if (!shopifyReady()) return NextResponse.json({ error: "Shopify の鍵が設定されていません" }, { status: 503 });
   const url = new URL(request.url);
   try {
@@ -34,6 +37,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireUser(); // middleware を通らない窓口（lib/auth-rules.ts の UPLOAD_PATHS）
+  if ("response" in auth) return auth.response;
   if (!shopifyReady()) return NextResponse.json({ error: "Shopify の鍵が設定されていません" }, { status: 503 });
   try {
     const form = await request.formData();
@@ -55,6 +60,32 @@ export async function POST(request: Request) {
     if (target.mode === "replace" && !slides.some((slide) => slide.id === target.id))
       return NextResponse.json({ error: "差し替えるスライドが見つかりません。読み直してから選んでください" }, { status: 409 });
     await writeHeaderGroup(themeId, applySlide(group, target, { image, link: toThemeLink(link) }, `cardflow_${Date.now()}`));
+    const after = await current(kind, code);
+    return NextResponse.json({ slides: after.slides, suggested: after.suggested });
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+// 並びを変える（PUT { order: [スライドの id…], kind, code }）。画像は上げない
+export async function PUT(request: Request) {
+  const auth = await requireUser(); // middleware を通らない窓口（lib/auth-rules.ts の UPLOAD_PATHS）
+  if ("response" in auth) return auth.response;
+  if (!shopifyReady()) return NextResponse.json({ error: "Shopify の鍵が設定されていません" }, { status: 503 });
+  try {
+    const body = (await request.json().catch(() => ({}))) as { order?: unknown; kind?: unknown; code?: unknown };
+    if (!Array.isArray(body.order) || !body.order.every((id) => typeof id === "string"))
+      return NextResponse.json({ error: "並びがありません" }, { status: 400 });
+    const kind = kindOf(body.kind);
+    const code = String(body.code ?? "").trim().slice(0, 20);
+    const { themeId, group } = await current(kind, code);
+    let next;
+    try {
+      next = reorderSlides(group, body.order as string[]);
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "並べ替えられません" }, { status: 409 });
+    }
+    await writeHeaderGroup(themeId, next);
     const after = await current(kind, code);
     return NextResponse.json({ slides: after.slides, suggested: after.suggested });
   } catch (error) {

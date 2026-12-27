@@ -33,4 +33,14 @@ const PUBLIC_PATHS = new Set(["/login", "/api/health", "/api/auth/login", "/api/
 // ぼかしたあとの PSA の写真は、Shopify が取りにくるのでログインなしで開ける（推測できない URL）
 // 未開封品などの写真（product_images）も同じ
 const PUBLIC_PATTERNS = [/^\/api\/psa-images\/[0-9a-f]{32}\.jpg$/, /^\/api\/product-images\/[0-9a-f]{32}\.jpg$/];
+// ファイルを受け取る窓口。middleware（ログインの確認）を通すと、ネット越しにゆっくり届く 1MB を超えるような
+// ファイルで Next.js 15.5 が壊れる（Response body object should not be disturbed or locked → HTTP 500）。
+// middleware の対象から外し、ログインは窓口の中で requireUser() で確かめる。足すときは middleware.ts の matcher にも足す
+export const UPLOAD_PATHS = [
+  "/api/banners/generate",
+  "/api/banners/shopify-slides",
+  "/api/special-products/images",
+  "/api/settings/product-codes/import",
+  "/api/converters/ochanoko-to-smaregi",
+] as const;
 export const isPublicPath = (pathname: string) => PUBLIC_PATHS.has(pathname) || PUBLIC_PATTERNS.some((pattern) => pattern.test(pathname));

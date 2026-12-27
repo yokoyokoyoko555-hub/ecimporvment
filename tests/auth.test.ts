@@ -31,3 +31,21 @@ test("ログインIDは小文字にそろえる", () => {
   assert.equal(loginIdSchema.parse(" Yamada.T "), "yamada.t");
   assert.equal(loginIdSchema.safeParse("山田").success, false);
 });
+
+test("ファイルを受け取る窓口は middleware から外し、窓口の中でログインを確かめる（外したまま確かめ忘れない）", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { UPLOAD_PATHS } = await import("../lib/auth-rules");
+  const middleware = readFileSync("middleware.ts", "utf8");
+  const excluded = [...(middleware.match(/matcher: \["\/\(\(\?!([^)]*)\)/)?.[1] ?? "").split("|")]
+    .filter((part) => part.startsWith("api/")).map((part) => `/${part.replace(/\$$/, "")}`);
+  assert.deepEqual(excluded.sort(), [...UPLOAD_PATHS].sort());
+  for (const path of UPLOAD_PATHS) {
+    const source = readFileSync(`app${path}/route.ts`, "utf8");
+    const handlers = source.match(/export async function (GET|POST|PUT|PATCH|DELETE)\([^)]*\)[^{]*\{\n\s*const auth = await requireUser\(\);/g) ?? [];
+    const all = source.match(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g) ?? [];
+    assert.ok(all.length > 0 && handlers.length === all.length, `${path} の窓口でログインを確かめていない`);
+  }
+  // middleware から外した窓口はほかにない（api の下の route を数えて、外したものがすべて実在する）
+  const apiDirs = readdirSync("app/api", { recursive: true }).map(String);
+  for (const path of UPLOAD_PATHS) assert.ok(apiDirs.includes(`${path.replace("/api/", "")}/route.ts`), path);
+});

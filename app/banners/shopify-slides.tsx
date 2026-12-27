@@ -15,6 +15,42 @@ export function ShopifySlides({ kind, code, ready, getImage }: { kind: "set" | "
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  // 並べ替え中の並び（slides の id）。店の並びと同じなら null
+  const [order, setOrder] = useState<string[] | null>(null);
+  const shown = slides && order ? order.map((id) => slides.find((slide) => slide.id === id)!).filter(Boolean) : slides;
+
+  function move(index: number, step: -1 | 1) {
+    if (!slides) return;
+    const ids = (order ?? slides.map((slide) => slide.id)).slice();
+    const to = index + step;
+    if (to < 0 || to >= ids.length) return;
+    [ids[index], ids[to]] = [ids[to], ids[index]];
+    setOrder(ids.join() === slides.map((slide) => slide.id).join() ? null : ids);
+  }
+
+  async function saveOrder() {
+    if (!order || busy) return;
+    if (!confirm("Shopify のトップのスライドを、この並びにします。店にすぐ出ます。よろしいですか？")) return;
+    setBusy(true);
+    setMessage({ text: "並びを変えています…" });
+    try {
+      const response = await fetch("/api/banners/shopify-slides", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order, kind, code }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `並べ替えられませんでした（HTTP ${response.status}）`);
+      setSlides(body.slides);
+      setChoice(targetValue(body.suggested));
+      setOrder(null);
+      setMessage({ text: "並びを変えました。店のページを開き直すと見られます。" });
+    } catch (error) {
+      setMessage({ text: error instanceof Error ? error.message : "並べ替えられませんでした", error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const defaultLink = kind === "set" && code ? `/collections/${code.toLowerCase()}` : "";
 
@@ -27,6 +63,7 @@ export function ShopifySlides({ kind, code, ready, getImage }: { kind: "set" | "
       if (!response.ok) throw new Error(body.error || `読めませんでした（HTTP ${response.status}）`);
       setSlides(body.slides);
       setChoice(targetValue(body.suggested));
+      setOrder(null);
       setLink((current) => current || defaultLink);
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : "読めませんでした", error: true });
@@ -73,27 +110,40 @@ export function ShopifySlides({ kind, code, ready, getImage }: { kind: "set" | "
       </div>
       {slides && (
         <>
-          <p className="subtitle">差し替えるスライドを選んでください（弾は3枚まで、YouTube は1枚。最初からふだんの差し替え先が選ばれています）。</p>
+          <p className="subtitle">差し替えるスライドを選んでください（弾は3枚まで、YouTube は1枚。最初からふだんの差し替え先が選ばれています）。← → で並びも変えられます。</p>
           <div className="bannerSlideList" role="radiogroup" aria-label="差し替えるスライド">
-            {slides.map((slide, index) => (
+            {(shown ?? []).map((slide, index) => (
               <label key={slide.id} className={choice === slide.id ? "bannerSlide picked" : "bannerSlide"}>
-                <input type="radio" name="slide" checked={choice === slide.id} onChange={() => setChoice(slide.id)} />
+                <span className="bannerSlideTop">
+                  <input type="radio" name="slide" checked={choice === slide.id} disabled={!!order} onChange={() => setChoice(slide.id)} />
+                  <span className="bannerSlideMove">
+                    <button type="button" aria-label="前へ" disabled={busy || index === 0} onClick={(event) => { event.preventDefault(); move(index, -1); }}>←</button>
+                    <button type="button" aria-label="後ろへ" disabled={busy || index === (shown?.length ?? 0) - 1} onClick={(event) => { event.preventDefault(); move(index, 1); }}>→</button>
+                  </span>
+                </span>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {slide.thumb ? <img src={slide.thumb} alt="" /> : <span className="bannerSlideBlank">画像なし</span>}
                 <span>{index + 1}. {KIND_LABEL[slide.kind]}{slide.code ? ` ${slide.code}` : ""}{slide.heading ? `「${slide.heading}」` : ""}</span>
               </label>
             ))}
             <label className={choice.startsWith("add:") ? "bannerSlide picked" : "bannerSlide"}>
-              <input type="radio" name="slide" checked={choice.startsWith("add:")} onChange={() => setChoice(choice.startsWith("add:") ? choice : "add:0")} />
+              <input type="radio" name="slide" checked={choice.startsWith("add:")} disabled={!!order} onChange={() => setChoice(choice.startsWith("add:") ? choice : "add:0")} />
               <span className="bannerSlideBlank">＋</span>
               <span>差し替えずに足す（{choice.startsWith("add:") ? `${Number(choice.slice(4)) + 1}枚目` : "先頭"}）</span>
             </label>
           </div>
+          {order && (
+            <div className="bannerSlideOrder">
+              <span>並びを変えました。まだ店には出ていません。</span>
+              <button type="button" className="button" disabled={busy} onClick={() => void saveOrder()}>{busy ? "変えています…" : "この並びで保存"}</button>
+              <button type="button" className="button secondary" disabled={busy} onClick={() => setOrder(null)}>元に戻す</button>
+            </div>
+          )}
           <label className="bannerField">
             <span>押したときに開くページ（{kind === "youtube" ? "YouTube の動画の URL" : "弾の一覧"}）</span>
             <input value={link} placeholder={kind === "youtube" ? "https://www.youtube.com/watch?v=..." : "/collections/op-19"} onChange={(event) => setLink(event.target.value)} />
           </label>
-          <button type="button" className="button" disabled={busy || !choice} onClick={() => void send()}>
+          <button type="button" className="button" disabled={busy || !choice || !!order} title={order ? "先に並びを保存するか、元に戻してください" : undefined} onClick={() => void send()}>
             {busy ? "出しています…" : "Shopify のトップに出す"}
           </button>
         </>

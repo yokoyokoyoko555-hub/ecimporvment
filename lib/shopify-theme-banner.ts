@@ -80,6 +80,24 @@ export function suggestTarget(slides: Slide[], kind: "set" | "youtube", code = "
   return { mode: "add", index: firstSet >= 0 ? firstSet : 0 };
 }
 
+/**
+ * スライドの並びを変えた形を返す。ids は今のスライドを、新しい並びで全部並べたもの（足す・消すはしない）。
+ * スライドでないブロックがあれば、その位置はそのまま
+ */
+export function reorderSlides(group: HeaderGroup, ids: string[]): HeaderGroup {
+  const key = sliderKey(group);
+  if (!key) throw new Error("トップのスライドショー（binks-slider）が見つかりません");
+  const section = group.sections[key];
+  const order = [...(section.block_order ?? [])];
+  const isSlide = (id: string) => section.blocks?.[id]?.type === "slide";
+  const now = order.filter(isSlide);
+  if (ids.length !== now.length || new Set(ids).size !== ids.length || !ids.every((id) => now.includes(id)))
+    throw new Error("スライドが変わっています（ほかの人が変えたかもしれません）。読み直してから並べ替えてください");
+  const queue = [...ids];
+  const next = order.map((id) => (isSlide(id) ? queue.shift()! : id));
+  return { ...group, sections: { ...group.sections, [key]: { ...section, block_order: next } } };
+}
+
 /** スライドを差し替える・足した形を返す（見出しと文は空: 絵に文字が入っているため） */
 export function applySlide(group: HeaderGroup, target: Target, slide: { image: string; link: string }, newId: string): HeaderGroup {
   const key = sliderKey(group);

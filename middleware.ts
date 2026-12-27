@@ -21,5 +21,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   runtime: "nodejs",
-  matcher: ["/((?!_next/static/|_next/image|favicon.ico$).*)"],
+  // ファイルを受け取る窓口（lib/auth-rules.ts の UPLOAD_PATHS）は外す。ログインは窓口の中で確かめる
+  matcher: ["/((?!_next/static/|_next/image|favicon.ico$|api/banners/generate$|api/banners/shopify-slides$|api/special-products/images$|api/settings/product-codes/import$|api/converters/ochanoko-to-smaregi$).*)"],
 };

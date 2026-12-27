@@ -1,3 +1,4 @@
+import { requireUser } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { BANNER_PATTERNS, type BannerPattern } from "@/lib/banner";
 import { AI_IMAGE_ROLES, BannerAiError, MAX_AI_INPUT_BYTES, MAX_AI_NOTE, generateBannerArt, type AiImageRole } from "@/lib/banner-ai";
@@ -9,6 +10,8 @@ export const maxDuration = 200;
 const FIELDS: Record<AiImageRole, string> = { keyVisual: "art", titleLogo: "title_logo", package: "package", shopLogo: "shop_logo" };
 
 export async function POST(request: Request) {
+  const auth = await requireUser(); // middleware を通らない窓口（lib/auth-rules.ts の UPLOAD_PATHS）
+  if ("response" in auth) return auth.response;
   // 思いがけないエラーでも、理由のわかる JSON を返す（前は Next の素の 500 になり、画面に理由が出なかった）
   try {
     return await generate(request);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applySlide, bannerImageName, classifyImage, parseThemeJson, readSlides, suggestTarget, type HeaderGroup } from "../lib/shopify-theme-banner";
+import { applySlide, bannerImageName, reorderSlides, classifyImage, parseThemeJson, readSlides, suggestTarget, type HeaderGroup } from "../lib/shopify-theme-banner";
 
 const slide = (image: string, link = "/") => ({ type: "slide", settings: { image: `shopify://shop_images/${image}`, heading: "", text: "", link } });
 const group = (images: string[]): HeaderGroup => ({
@@ -60,4 +60,18 @@ test("リンク: /collections/… は店のスライドと同じ shopify:// の�
   assert.equal(toThemeLink("/pages/shipping#over-200k"), "shopify://pages/shipping#over-200k");
   assert.equal(toThemeLink("https://www.youtube.com/watch?v=x"), "https://www.youtube.com/watch?v=x");
   assert.equal(toThemeLink(""), "");
+});
+
+test("並べ替え: 今のスライドを全部並べた順にする。足りない・余分・重なりは、ほかの人が変えたとみて止める", () => {
+  const base = group(["a.jpg", "b.jpg", "c.jpg"]);
+  const moved = reorderSlides(base, ["b2", "b0", "b1"]);
+  assert.deepEqual(readSlides(moved).map((s) => s.id), ["b2", "b0", "b1"]);
+  assert.deepEqual(readSlides(base).map((s) => s.id), ["b0", "b1", "b2"]);
+  for (const ids of [["b0", "b1"], ["b0", "b1", "b2", "x"], ["b0", "b0", "b1"], ["b0", "b1", "x"]])
+    assert.throws(() => reorderSlides(base, ids), /読み直して/);
+  // スライドでないブロックの位置はそのまま
+  const withOther = group(["a.jpg", "b.jpg"]);
+  withOther.sections.slider.blocks!.t = { type: "text", settings: {} };
+  withOther.sections.slider.block_order = ["b0", "t", "b1"];
+  assert.deepEqual(reorderSlides(withOther, ["b1", "b0"]).sections.slider.block_order, ["b1", "t", "b0"]);
 });

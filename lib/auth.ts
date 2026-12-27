@@ -24,6 +24,14 @@ export async function currentUser() {
   return findSessionUser((await cookies()).get(SESSION_COOKIE)?.value);
 }
 
+/** middleware を通らない窓口（lib/auth-rules.ts の UPLOAD_PATHS）で使う。ログインしていなければ、返すべき応答を返す */
+export async function requireUser(): Promise<{ user: SessionUser } | { response: NextResponse }> {
+  const user = await currentUser();
+  if (!user)
+    return { response: NextResponse.json({ error: "ログインの期限が切れています。ページを読み込み直して、ログインしてください" }, { status: 401 }) };
+  return { user };
+}
+
 /** 管理者だけの処理で使う。管理者でなければ、返すべき応答を返す */
 export async function requireAdmin(): Promise<{ user: SessionUser } | { response: NextResponse }> {
   const user = await currentUser();

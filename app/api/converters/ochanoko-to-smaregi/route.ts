@@ -1,3 +1,4 @@
+import { requireUser } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import iconv from "iconv-lite";
 import {
@@ -9,6 +10,8 @@ import {
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 export async function POST(request: Request) {
+  const auth = await requireUser(); // middleware を通らない窓口（lib/auth-rules.ts の UPLOAD_PATHS）
+  if ("response" in auth) return auth.response;
   try {
     const form = await request.formData();
     const file = form.get("file");
