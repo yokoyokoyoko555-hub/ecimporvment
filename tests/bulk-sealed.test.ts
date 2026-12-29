@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { japaneseTitle, parseSetCodeList, pickExistingBox, specialProductSchema, type ExistingBoxRow } from "../lib/special-products";
+import { japaneseTitle, parseSetCodeList, pickExistingBox, specialProductSchema, suggestCode, type ExistingBoxRow } from "../lib/special-products";
 
 test("まとめて取得: 弾のコードの並びを読む（〜でつなぐと続きの弾、区切りは , 、 空白 改行、同じものは1つ）", () => {
   assert.deepEqual(parseSetCodeList("OP-01〜OP-03, eb1\nprb-01、OP02"), { codes: ["OP-01", "OP-02", "OP-03", "EB-01", "PRB-01"], errors: [] });
@@ -47,4 +47,25 @@ test("既存の商品につなぐ印は、入れなければ「なし」にな�
   });
   assert.equal(parsed.existing_product, false);
   assert.equal(specialProductSchema.parse({ ...parsed, existing_product: true }).existing_product, true);
+});
+
+test("BOX の商品コードの案は店の決まり（BOX17・BOXEB05・BOXPRB01）。カートンは今のまま", () => {
+  const code = (set_code: string, box_type: "box" | "case" = "box", language: "ja" | "en" = "ja") =>
+    suggestCode({ kind: "box", cert_number: "", box_type, set_code, language });
+  assert.deepEqual(["OP-17", "OP-01", "EB-05", "PRB-01"].map((set) => code(set)), ["BOX17", "BOX01", "BOXEB05", "BOXPRB01"]);
+  assert.equal(code("OP-18", "box", "en"), "BOX18-EN");
+  assert.equal(code("OP-18", "case"), "CTN-OP18");
+});
+
+test("スマレジにある既存の BOX の名前（OP01『…』未開封BOX・PRB-01『…』未開封BOX）を、弾のコードで見つける", () => {
+  const rows = [
+    row("BOX01", "OP01『ROMANCE DAWN』未開封BOX", { sale_price: 40000, store_stock: 2, office_stock: 1, cost: 25000, has_image: false }),
+    row("BOXPRB01", "PRB-01『THE BEST』未開封BOX", { sale_price: 25000, store_stock: 0, office_stock: 0, cost: null, has_image: true }),
+    row("BOXEB03", "EB03『ヒロインズエディション』未開封BOX"),
+  ];
+  assert.deepEqual(pickExistingBox(rows, "OP-01", "box", title("OP-01", "ROMANCE DAWN")).match,
+    { code: "BOX01", name: "OP01『ROMANCE DAWN』未開封BOX", price: 40000, store_stock: 2, office_stock: 1, cost: 25000, has_image: false });
+  assert.equal(pickExistingBox(rows, "PRB-01", "box", title("PRB-01", "ONE PIECE CARD THE BEST")).match?.code, "BOXPRB01");
+  // 名前が CardFlow と違っても（英語の名前など）、弾のコードで1つに決まれば使う
+  assert.equal(pickExistingBox(rows, "EB-03", "box", title("EB-03", "Heroines Edition")).match?.code, "BOXEB03");
 });

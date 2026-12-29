@@ -37,3 +37,8 @@
 .special .bulkExisting,.special .existingTag{color:#1f6f5c;font-weight:600}
 .special .existingTag{display:block;font-size:12px}
 .special .bulkSealed td:nth-child(2) small{white-space:nowrap}
+.special .bulkSealed td small.shopifyError{color:#b3261e;font-weight:700}
+.special .bulkSealed .bulkInvalidRow{background:#fff5f4}
+.special .bulkSealed .bulkInvalid{border-color:#b3261e!important;box-shadow:0 0 0 2px #f6cdc9;background:#fff}
+.special .bulkCounts{margin:16px 0 8px;font-size:14px}
+.special .bulkCounts small{display:block;color:var(--muted);font-size:12px;margin-top:3px}

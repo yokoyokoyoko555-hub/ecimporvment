@@ -147,9 +147,15 @@ export function parseSetCodeList(text: string): { codes: string[]; errors: strin
   return { codes: codes.slice(0, MAX_SET_LIST), errors };
 }
 
-/** おちゃのこの既存の商品（取り込んだ最新版CSV）の行 */
-export type ExistingBoxRow = { product_code: string | null; product_name: string; sale_price: number | null; is_damaged: boolean };
-export type ExistingBoxMatch = { code: string; name: string; price: number | null };
+/** 既存の商品の行。admin の未開封品（在庫・原価つき）か、おちゃのこの最新版CSV */
+export type ExistingBoxRow = {
+  product_code: string | null; product_name: string; sale_price: number | null; is_damaged: boolean;
+  store_stock?: number; office_stock?: number; cost?: number | null; has_image?: boolean;
+};
+export type ExistingBoxMatch = {
+  code: string; name: string; price: number | null;
+  store_stock?: number; office_stock?: number; cost?: number | null; has_image?: boolean;
+};
 
 const comparableName = (value: string) => value.normalize("NFKC").replace(/\s/g, "").replace(/「/g, "『").replace(/」/g, "』").toUpperCase();
 
@@ -170,7 +176,10 @@ export function pickExistingBox(rows: ExistingBoxRow[], setCode: string, boxType
       if (!code.test(name) || !name.includes("未開封") || /(英語|中国|韓国)版/.test(name)) return false;
       return boxType === "case" ? isCase(name) : /BOX|ボックス/.test(name) && !isCase(name);
     })
-    .map((row) => ({ code: row.product_code!.trim(), name: row.product_name, price: row.sale_price }));
+    .map((row) => ({
+      code: row.product_code!.trim(), name: row.product_name, price: row.sale_price,
+      ...(row.store_stock === undefined ? {} : { store_stock: row.store_stock, office_stock: row.office_stock ?? 0, cost: row.cost ?? null, has_image: Boolean(row.has_image) }),
+    }));
   const exact = found.filter((row) => comparableName(row.name) === comparableName(expectedName));
   if (exact.length === 1) return { match: exact[0], candidates: [] };
   if (new Set(found.map((row) => row.code.toUpperCase())).size === 1) return { match: found[0], candidates: [] };
@@ -198,6 +207,9 @@ export function suggestCode(value: Pick<Draft, "kind" | "cert_number" | "box_typ
   if (!value.box_type || isNumberedType(value.box_type)) return "";
   const set = value.set_code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
   if (!set || !value.box_type) return "";
+  // BOX は店（スマレジ・admin）の決まり「BOX17」「BOXEB05」「BOXPRB01」に合わせる（ブースターの OP は付けない。2026-12-29）。
+  // スマレジにだけある BOX でも、同じ商品コードなら admin がスマレジの商品を使い、二重に作らない
+  if (value.box_type === "box") return `BOX${set.replace(/^OP(?=\d)/, "")}${value.language === "ja" ? "" : `-${value.language.toUpperCase()}`}`;
   return [
     CODE_PREFIX[value.box_type as keyof typeof CODE_PREFIX], set,
     value.language === "ja" ? "" : value.language.toUpperCase(),

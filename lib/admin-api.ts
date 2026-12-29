@@ -14,6 +14,8 @@ export type AdminRegisterProduct = {
   code: string; name: string; department_id: number; price: number; cost: number | null; quantity: number;
   image_url: string; category: string; sub_category: string;
   shopify: { register: boolean; product_set_input?: ReturnType<typeof toProductSetInput>; skip?: string };
+  // 「既存につなぐ」商品。admin になければ何も作らずに止めてもらう（admin #89 から。前の admin は読まずに無視する）
+  existing_only?: boolean;
 };
 
 export type AdminRegisterResult = {
@@ -50,6 +52,7 @@ export function toAdminProduct(
   return {
     code: product.code, name, department_id: department, price: product.price, cost: product.cost, quantity: product.quantity,
     image_url: product.images[0] ?? "", category: place.category, sub_category: place.subcategory,
+    ...(product.existing_product ? { existing_only: true } : {}),
     shopify: canShopify ? { register: true, product_set_input: input } : { register: false, skip: item.skip || "確認が必要" },
   };
 }
@@ -69,6 +72,30 @@ export async function registerProductsToAdmin(products: AdminRegisterProduct[], 
     throw new AdminApiError(`admin がエラーを返しました（${response.status}）${body.error ? `: ${body.error}` : ""}`);
   }
   return ((await response.json()) as { results: AdminRegisterResult[] }).results;
+}
+
+/** admin にある未開封品（GET /api/cardflow/products/sealed）の 1 行。在庫・価格・原価は admin のもの */
+export type AdminSealedProduct = {
+  code: string; name: string; price: number | null; store_stock: number; office_stock: number; cost: number | null; has_image: boolean;
+};
+
+/**
+ * admin にある未開封品（名前に「未開封」）を読む。読むだけ（2026-12-29。前から admin・スマレジだけで売っている BOX を、まとめて取得でつなぐ）。
+ * admin がまだこの口を持っていなければ（admin #89 の前）null
+ */
+export async function fetchAdminSealed(request: typeof fetch = fetch): Promise<AdminSealedProduct[] | null> {
+  const response = await request(`${env("ADMIN_API_URL").replace(/\/$/, "")}/api/cardflow/products/sealed`, {
+    headers: { Authorization: `Bearer ${env("CARDFLOW_API_TOKEN")}` },
+    signal: AbortSignal.timeout(20_000),
+    cache: "no-store",
+  }).catch((error: unknown) => { throw new AdminApiError(`admin につながりません: ${error instanceof Error ? error.message : String(error)}`); });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new AdminApiError(`admin がエラーを返しました（${response.status}）${body.error ? `: ${body.error}` : ""}`);
+  }
+  const body = (await response.json()) as { products?: AdminSealedProduct[] };
+  return Array.isArray(body.products) ? body.products : [];
 }
 
 /** 結果から、スマレジ・Shopify に登録済みにしてよいか */

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
+import { adminReady, fetchAdminSealed } from "./admin-api";
 import { query } from "./db";
 import {
   DESCRIPTION_SOURCE, type ExistingBoxRow, isNumberedType, type ExistingOchanoko, type ExistingOchanokoByType, japaneseTitle, NUMBERED_CODES, nextNumberedCode,
@@ -45,8 +46,25 @@ export function existingProductBlock(products: Pick<SpecialProduct, "code" | "ex
     : null;
 }
 
-/** おちゃのこの既存の未開封品（取り込んだ最新版CSV）。まとめて取得で、商品コードと価格を入れるのに使う。読むだけ */
-export async function existingSealedRows() {
+/**
+ * 既存の未開封品。admin につながっていれば admin の商品（在庫・価格・原価つき）、なければおちゃのこの最新版CSV。読むだけ。
+ * 前から売っている BOX は admin・スマレジだけにあり、おちゃのこには入れていない（2026-12-29 ユーザー）
+ */
+export async function existingSealedRows(): Promise<{ source: "admin" | "ochanoko"; rows: ExistingBoxRow[] }> {
+  if (adminReady()) {
+    const products = await fetchAdminSealed();
+    if (products) return {
+      source: "admin",
+      rows: products.map((product) => ({
+        product_code: product.code, product_name: product.name, sale_price: product.price, is_damaged: /dmg$/i.test(product.code),
+        store_stock: product.store_stock, office_stock: product.office_stock, cost: product.cost, has_image: product.has_image,
+      })),
+    };
+  }
+  return { source: "ochanoko", rows: await ochanokoSealedRows() };
+}
+
+async function ochanokoSealedRows() {
   return (await query<ExistingBoxRow>(
     `SELECT product_code,product_name,sale_price,is_damaged FROM legacy_ochanoko_products
      WHERE product_name LIKE '%未開封%' AND product_code IS NOT NULL AND product_code<>''`,
@@ -60,10 +78,11 @@ export async function existingSealedRows() {
 export async function existingProductError(value: SpecialInput) {
   if (!value.existing_product) return null;
   if (value.box_type !== "box" && value.box_type !== "case") return "既存の商品につなげるのは、BOX・カートンだけです";
-  const rows = (await existingSealedRows()).filter((row) => row.product_code?.trim().toUpperCase() === value.code.toUpperCase());
-  const { match, candidates } = pickExistingBox(rows, value.set_code, value.box_type, japaneseTitle(value));
+  const { source, rows } = await existingSealedRows();
+  const same = rows.filter((row) => row.product_code?.trim().toUpperCase() === value.code.toUpperCase());
+  const { match, candidates } = pickExistingBox(same, value.set_code, value.box_type, japaneseTitle(value));
   if (match || candidates.length) return null;
-  return `おちゃのこの既存の商品に、商品コード ${value.code} の ${value.set_code} 未開封${value.box_type === "case" ? "カートン" : "BOX"}がありません。商品コードを確かめてください`;
+  return `${source === "admin" ? "admin" : "おちゃのこの最新版CSV"}に、商品コード ${value.code} の ${value.set_code} 未開封${value.box_type === "case" ? "カートン" : "BOX"}がありません。商品コードを確かめてください`;
 }
 
 /** スリーブ・プレイマット・デッキ販売の次の商品コード。おちゃのこの商品コード（取り込んだCSV）と CardFlow の商品から数える。読むだけ */

@@ -14,12 +14,26 @@ type Row = {
   setCode: string; name: string; nameEn: string; images: string[]; note: string;
   existing: ExistingBoxMatch | null; candidates: ExistingBoxMatch[];
   code: string; price: string; quantity: string; cost: string; include: boolean; error: string;
+  // 直すところの欄（赤い枠にする）。price・code・quantity・cost・decide
+  errorField: string;
   // 既存の候補から選んだか、「新しい商品として作る」を選んだか。候補があるときは、どちらか選ぶまで入れない
   decided: boolean;
 };
 
 const GAME = "ワンピースカード" as const;
+// 直すところを、何を直すかで分けて上に出す（2026-12-29「なにをなおすのかわからない」）
+const FIELD_HINT: Record<string, string> = {
+  price: "販売価格が空です。赤い枠に販売価格を入れてください",
+  code: "商品コードを直してください",
+  quantity: "数を直してください",
+  cost: "原価を直してください",
+  decide: "前から売っている商品の候補があります。既存の商品か「新しい商品として作る」かを選んでください",
+};
+const showFirstError = () => setTimeout(() => document.querySelector(".bulkSealed tr.bulkInvalidRow")?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
 const yenText = (value: number | null) => (value && value > 0 ? String(value) : "");
+const yen = (value: number | null | undefined) => (value === null || value === undefined ? "なし" : `${value.toLocaleString()}円`);
+// admin から読んだ既存の商品（在庫・原価つき）。admin の値をそのまま使い、画面では変えない
+const fromAdmin = (match: ExistingBoxMatch | null): match is ExistingBoxMatch & { store_stock: number } => match?.store_stock !== undefined;
 const toNumber = (value: string) => {
   const text = value.normalize("NFKC").replace(/[,¥円\s]/g, "");
   return text === "" ? null : Number(text);
@@ -46,12 +60,12 @@ export function BulkSealed({ boxTypes, onAdded }: { boxTypes: readonly BoxType[]
     kind: "box" as const, code: row.code, game: GAME, language: "ja" as const, name: row.name, set_code: row.setCode, card_number: "", features: "",
     cert_number: "", grade: "", box_type: type, shrink: true, title_ja: "",
   });
-  const change = (index: number, patch: Partial<Row>) => setRows((current) => current.map((row, at) => (at === index ? { ...row, ...patch, error: "" } : row)));
+  const change = (index: number, patch: Partial<Row>) => setRows((current) => current.map((row, at) => (at === index ? { ...row, ...patch, error: "", errorField: "" } : row)));
   const pickExisting = (index: number, match: ExistingBoxMatch | null) => setRows((current) => current.map((row, at) => {
     if (at !== index) return row;
     return match
-      ? { ...row, existing: match, code: match.code, price: yenText(match.price) || row.price, quantity: "0", error: "", decided: true }
-      : { ...row, existing: null, code: suggestCode(draft({ ...row, code: "" })), quantity: "1", error: "", decided: true };
+      ? { ...row, existing: match, code: match.code, price: yenText(match.price) || row.price, quantity: String(match.store_stock ?? 0), error: "", errorField: "", decided: true }
+      : { ...row, existing: null, code: suggestCode(draft({ ...row, code: "" })), quantity: "1", error: "", errorField: "", decided: true };
   }));
 
   async function fetchAll() {
@@ -62,7 +76,7 @@ export function BulkSealed({ boxTypes, onAdded }: { boxTypes: readonly BoxType[]
     setBusy(true);
     setStatus(null);
     try {
-      const lookup = await getJson<{ found: Record<string, Found>; imported: boolean }>(
+      const lookup = await getJson<{ found: Record<string, Found>; source: "admin" | "ochanoko"; adminWaiting: boolean; imported: boolean }>(
         `/api/special-products/existing-boxes?${new URLSearchParams({ type, codes: codes.join(",") })}`,
       );
       const next: Row[] = [];
@@ -84,21 +98,27 @@ export function BulkSealed({ boxTypes, onAdded }: { boxTypes: readonly BoxType[]
           note = error instanceof Error ? error.message : "公式サイトで探せませんでした";
         }
         const name = names?.[0] || officialName;
+        if (!name) note = [note, "弾の名前が分からないので、入れないようにしています（1件ずつの登録で名前を入れてください）"].filter(Boolean).join(" / ");
         const found = lookup.found[setCode] ?? { match: null, candidates: [] };
         const base = {
-          setCode, name, nameEn: names?.[1] || "", images, note, candidates: found.candidates, cost: "", include: Boolean(name), error: "",
+          setCode, name, nameEn: names?.[1] || "", images, note, candidates: found.candidates, cost: "", include: Boolean(name), error: "", errorField: "",
           decided: Boolean(found.match) || !found.candidates.length,
         };
         next.push(found.match
-          ? { ...base, existing: found.match, code: found.match.code, price: yenText(found.match.price), quantity: "0" }
+          ? { ...base, existing: found.match, code: found.match.code, price: yenText(found.match.price), quantity: String(found.match.store_stock ?? 0) }
           : { ...base, existing: null, code: suggestCode(draft({ setCode, name, code: "" })), price: "", quantity: "1" });
       }
       setRows(next);
       const existing = next.filter((row) => row.existing).length;
-      setStatus({
-        error: false,
-        text: `${next.length}件を取りました（既存の商品につなぐ: ${existing}件）。商品コード・価格を確かめて「一覧に入れる」を押してください。${lookup.imported ? "" : " おちゃのこの最新版CSVがまだ取り込まれていないので、既存の商品を探せませんでした（設定で取り込めます）。"}`,
-      });
+      setStatus(lookup.adminWaiting
+        ? {
+          error: true,
+          text: `${next.length}件を取りましたが、admin がまだ古い版なので admin の商品を探せませんでした（ヒラメキが admin #89 をデプロイすると探せます）。前から admin で売っている BOX は、まだ入れないでください（二重に作らないように）。`,
+        }
+        : {
+          error: false,
+          text: `${next.length}件を取りました（${lookup.source === "admin" ? "admin" : "おちゃのこの最新版CSV"}の商品につなぐ: ${existing}件）。確かめて「一覧に入れる」を押してください。${lookup.source === "ochanoko" && !lookup.imported ? " おちゃのこの最新版CSVがまだ取り込まれていないので、既存の商品を探せませんでした。" : ""}`,
+        });
     } catch (error) {
       setStatus({ error: true, text: error instanceof Error ? error.message : "取得できませんでした" });
     } finally {
@@ -113,24 +133,44 @@ export function BulkSealed({ boxTypes, onAdded }: { boxTypes: readonly BoxType[]
     // 先に全部を確かめる（途中で止まって一部だけ入らないように）
     const undecided = chosen.filter(({ row }) => !row.decided);
     if (undecided.length) {
-      setRows((current) => current.map((row) => (row.include && !row.decided ? { ...row, error: "前から売っている商品の候補があります。既存の商品か「新しい商品として作る」かを選んでください" } : row)));
-      return setStatus({ error: true, text: `既存の商品か新しい商品かを選んでください（${undecided.map(({ row }) => row.setCode).join("・")}）` });
+      setRows((current) => current.map((row) => (row.include && !row.decided ? { ...row, error: FIELD_HINT.decide, errorField: "decide" } : row)));
+      showFirstError();
+      return setStatus({ error: true, text: `${FIELD_HINT.decide}（${undecided.map(({ row }) => row.setCode).join("・")}）` });
     }
     const inputs = chosen.map(({ row, index }) => {
       const parsed = specialProductSchema.safeParse({
-        ...draft(row), name_en: row.nameEn, title_en: "", price: toNumber(row.price) ?? 0, overseas_price: null, cost: row.existing ? null : toNumber(row.cost),
-        quantity: toNumber(row.quantity) ?? 0, weight: null, images: row.images, hs_code: "", ochanoko_category: "", ochanoko_subcategory: "",
+        ...draft(row), name_en: row.nameEn, title_en: "", price: toNumber(row.price) ?? 0, overseas_price: null,
+        // 既存の商品は admin の在庫・原価を写すだけ（admin では変えない）
+        cost: row.existing ? (row.existing.cost ?? null) : toNumber(row.cost),
+        quantity: row.existing ? (row.existing.store_stock ?? 0) : toNumber(row.quantity) ?? 0, weight: null, images: row.images, hs_code: "", ochanoko_category: "", ochanoko_subcategory: "",
         existing_product: Boolean(row.existing),
       });
       return { index, parsed };
     });
-    const invalid = inputs.filter(({ parsed }) => !parsed.success);
-    if (invalid.length) {
+    const problems = new Map<number, { message: string; field: string }>();
+    for (const { index, parsed } of inputs) {
+      if (parsed.success) continue;
+      const issue = parsed.error.issues[0];
+      const field = String(issue?.path[0] ?? "");
+      problems.set(index, { message: issue?.message || "入力内容を確認してください", field: FIELD_HINT[field] ? field : "" });
+    }
+    if (problems.size) {
       setRows((current) => current.map((row, at) => {
-        const found = invalid.find(({ index }) => index === at);
-        return found && !found.parsed.success ? { ...row, error: found.parsed.error.issues[0]?.message || "入力内容を確認してください" } : row;
+        const problem = problems.get(at);
+        return problem ? { ...row, error: problem.message, errorField: problem.field } : row;
       }));
-      return setStatus({ error: true, text: `直すところがあります（${invalid.length}件）` });
+      // 何を直すかごとに、弾のコードを並べて出す（例: 販売価格が空です…（18件: OP-01・OP-02 …））
+      const groups = new Map<string, string[]>();
+      for (const [index, problem] of problems) {
+        const key = FIELD_HINT[problem.field] ?? problem.message;
+        groups.set(key, [...(groups.get(key) ?? []), rows[index].setCode]);
+      }
+      const list = (codes: string[]) => `${codes.length}件: ${codes.slice(0, 6).join("・")}${codes.length > 6 ? " ほか" : ""}`;
+      showFirstError();
+      return setStatus({
+        error: true,
+        text: `${[...groups].map(([hint, codes]) => `${hint}（${list(codes)}）`).join(" / ")}。入れない商品は左のチェックを外してください`,
+      });
     }
     setBusy(true);
     const added: SpecialProduct[] = [];
@@ -151,7 +191,7 @@ export function BulkSealed({ boxTypes, onAdded }: { boxTypes: readonly BoxType[]
     if (added.length) onAdded(added);
     // 入ったものは表から外し、入らなかったものは理由を付けて残す
     const done = new Set(inputs.map(({ index }) => index).filter((index) => !failed.has(index)));
-    setRows((current) => current.flatMap((row, at) => (done.has(at) ? [] : [{ ...row, error: failed.get(at) ?? row.error }])));
+    setRows((current) => current.flatMap((row, at) => (done.has(at) ? [] : [{ ...row, error: failed.get(at) ?? row.error, errorField: failed.has(at) ? "code" : row.errorField }])));
     setStatus({
       error: failed.size > 0,
       text: `${added.length}件を一覧に入れて選びました。${failed.size ? ` 入らなかった商品: ${failed.size}件（表の理由を見てください）。` : ""}下の「スマレジ・admin・Shopifyに一括登録」で出せます。`,
@@ -169,8 +209,8 @@ export function BulkSealed({ boxTypes, onAdded }: { boxTypes: readonly BoxType[]
       {open && (
         <div className="shopifyBody">
           <p className="bulkHelp">
-            弾のコードを並べて入れると、弾ごとに公式サイトから名前・写真を取ります。前から売っている商品（おちゃのこの最新版CSVにある「OP01…未開封BOX」など）は、
-            その商品コード・価格を入れて「既存」にします。既存の商品は、スマレジ・admin には作らず、admin の商品につないで Shopify に出します（在庫・価格は admin のもの）。
+            弾のコードを並べて入れると、弾ごとに公式サイトから名前・写真を取ります。前から売っている商品（admin にある「OP01…未開封BOX」など）は、
+            admin の商品コード・販売価格・在庫・原価をそのまま使って「既存」にします。既存の商品は、スマレジ・admin には作らず、admin の商品につないで Shopify に出します。
           </p>
           <div className="shopifyFields">
             <label className="wide">
@@ -192,12 +232,18 @@ export function BulkSealed({ boxTypes, onAdded }: { boxTypes: readonly BoxType[]
           </div>
           {rows.length > 0 && (
             <>
+              <p className="bulkCounts">
+                既存につなぐ: <b>{rows.filter((row) => row.existing).length}件</b>
+                {" ／ "}新しい商品（スマレジ・admin にも作る）: <b>{rows.filter((row) => !row.existing && row.decided).length}件</b>
+                {rows.some((row) => !row.decided) && <>{" ／ "}選んでいない: <b>{rows.filter((row) => !row.decided).length}件</b></>}
+                <small>前から売っている商品が「新しい商品」になっていたら、入れずに知らせてください（二重に作らないように）。</small>
+              </p>
               <div className="shopifyTable">
                 <table>
                   <thead><tr><th>入れる</th><th>写真</th><th>商品名</th><th>商品コード</th><th>販売価格</th><th>数</th><th>原価</th></tr></thead>
                   <tbody>
                     {rows.map((row, index) => (
-                      <tr key={row.setCode}>
+                      <tr key={row.setCode} className={row.error ? "bulkInvalidRow" : undefined}>
                         <td><input type="checkbox" aria-label={`${row.setCode}を入れる`} checked={row.include} onChange={() => change(index, { include: !row.include })} /></td>
                         <td>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -211,6 +257,7 @@ export function BulkSealed({ boxTypes, onAdded }: { boxTypes: readonly BoxType[]
                           {(row.candidates.length > 0 || row.existing) && (
                             <select
                               aria-label={`${row.setCode}の既存の商品`}
+                              className={row.errorField === "decide" ? "bulkInvalid" : undefined}
                               value={row.existing?.code ?? (row.decided ? "new" : "")}
                               onChange={(event) => pickExisting(index, [...row.candidates, ...(row.existing ? [row.existing] : [])].find((item) => item.code === event.target.value) ?? null)}
                             >
@@ -227,18 +274,31 @@ export function BulkSealed({ boxTypes, onAdded }: { boxTypes: readonly BoxType[]
                         <td>
                           {row.existing
                             ? row.code
-                            : <input aria-label={`${row.setCode}の商品コード`} value={row.code} onChange={(event) => change(index, { code: event.target.value })} />}
+                            : <input aria-label={`${row.setCode}の商品コード`} className={row.errorField === "code" ? "bulkInvalid" : undefined} value={row.code} onChange={(event) => change(index, { code: event.target.value })} />}
                         </td>
-                        <td><input aria-label={`${row.setCode}の販売価格`} inputMode="numeric" value={row.price} onChange={(event) => change(index, { price: event.target.value })} /></td>
                         <td>
-                          {row.existing
+                          {fromAdmin(row.existing) && row.existing.price && row.existing.price > 0
+                            ? <>{yen(row.existing.price)}<small>admin の価格</small></>
+                            : (
+                              <>
+                                <input aria-label={`${row.setCode}の販売価格`} className={row.errorField === "price" ? "bulkInvalid" : undefined} placeholder="必須" inputMode="numeric" value={row.price} onChange={(event) => change(index, { price: event.target.value })} />
+                                {fromAdmin(row.existing) && <small>admin に価格がありません</small>}
+                              </>
+                            )}
+                        </td>
+                        <td>
+                          {fromAdmin(row.existing)
+                            ? <>店頭 {row.existing.store_stock}・事務所 {row.existing.office_stock ?? 0}<small>admin のまま</small></>
+                            : row.existing
                             ? <small>admin の在庫のまま</small>
-                            : <input aria-label={`${row.setCode}の数`} inputMode="numeric" value={row.quantity} onChange={(event) => change(index, { quantity: event.target.value })} />}
+                            : <input aria-label={`${row.setCode}の数`} className={row.errorField === "quantity" ? "bulkInvalid" : undefined} inputMode="numeric" value={row.quantity} onChange={(event) => change(index, { quantity: event.target.value })} />}
                         </td>
                         <td>
-                          {row.existing
+                          {fromAdmin(row.existing)
+                            ? <>{yen(row.existing.cost)}<small>admin のまま</small></>
+                            : row.existing
                             ? <small>admin のまま</small>
-                            : <input aria-label={`${row.setCode}の原価`} inputMode="numeric" value={row.cost} onChange={(event) => change(index, { cost: event.target.value })} />}
+                            : <input aria-label={`${row.setCode}の原価`} className={row.errorField === "cost" ? "bulkInvalid" : undefined} inputMode="numeric" value={row.cost} onChange={(event) => change(index, { cost: event.target.value })} />}
                         </td>
                       </tr>
                     ))}
