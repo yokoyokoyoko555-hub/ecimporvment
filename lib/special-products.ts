@@ -88,6 +88,8 @@ export const specialProductSchema = z
     // おちゃのこのカテゴリ・サブカテゴリ。「その他」だけ1つずつ入れる（2026-12-24 ユーザー決定）。ほかの種類は自動で決める
     ochanoko_category: text(50),
     ochanoko_subcategory: text(100),
+    // admin・スマレジ・おちゃのこにもうある商品につなぐ（まとめて取得で、おちゃのこの既存の商品が見つかったとき。2026-12-29）
+    existing_product: z.boolean().default(false),
     images: z.array(z.url({ protocol: /^https$/, error: "写真は、おちゃのこの画像のファイル名（例: psa-1.jpg）か https:// で始まるURLを1行に1つ入れてください" }).max(1000).refine((url) => !/\.ocnk\.net\/admin\//.test(url), "おちゃのこの管理画面のURLは使えません。画像のファイル名を入れてください")).max(20),
   })
   .superRefine((value, context) => {
@@ -117,6 +119,63 @@ export type SpecialProduct = SpecialInput & {
 };
 // 商品名と商品コードを決める項目。入力の途中でも使う
 type Draft = Pick<SpecialInput, "kind" | "code" | "game" | "language" | "name" | "set_code" | "card_number" | "features" | "cert_number" | "grade" | "box_type" | "shrink" | "title_ja">;
+
+/**
+ * 「まとめて取得」の弾のコードの並びを読む（2026-12-29）。区切りは , 、 空白 改行。
+ * 「OP-01〜OP-12」「OP01~OP12」「OP-01〜12」は続きの弾に広げる。同じものは1つにし、MAX_SET_LIST 個まで
+ */
+export const MAX_SET_LIST = 30;
+export function parseSetCodeList(text: string): { codes: string[]; errors: string[] } {
+  const codes: string[] = [];
+  const errors: string[] = [];
+  const add = (code: string) => { if (!codes.includes(code)) codes.push(code); };
+  const tokens = text.normalize("NFKC").toUpperCase().replace(/\s*[〜~]\s*/g, "~").split(/[\s,、]+/).filter(Boolean);
+  for (const token of tokens) {
+    const range = token.match(/^([A-Z]+)-?(\d{1,2})~(?:([A-Z]+)-?)?(\d{1,2})$/);
+    if (range) {
+      const [, prefix, from, otherPrefix, to] = range;
+      if ((otherPrefix && otherPrefix !== prefix) || Number(to) < Number(from) || Number(to) - Number(from) >= MAX_SET_LIST) {
+        errors.push(token);
+        continue;
+      }
+      for (let n = Number(from); n <= Number(to); n++) add(normalizeSetCode(`${prefix}${n}`));
+      continue;
+    }
+    if (/^[A-Z]+-?\d{1,2}$/.test(token)) add(normalizeSetCode(token));
+    else errors.push(token);
+  }
+  return { codes: codes.slice(0, MAX_SET_LIST), errors };
+}
+
+/** おちゃのこの既存の商品（取り込んだ最新版CSV）の行 */
+export type ExistingBoxRow = { product_code: string | null; product_name: string; sale_price: number | null; is_damaged: boolean };
+export type ExistingBoxMatch = { code: string; name: string; price: number | null };
+
+const comparableName = (value: string) => value.normalize("NFKC").replace(/\s/g, "").replace(/「/g, "『").replace(/」/g, "』").toUpperCase();
+
+/**
+ * 弾の BOX・カートンに当たる、おちゃのこの既存の商品を選ぶ。商品名に弾のコード（OP01・OP-01）と「未開封」と BOX（カートン）があるもの。
+ * 傷あり・ほかの言語の版は除く。商品名がこの画面の名前と同じものが1つならそれ、なければ商品コードが1つに決まるときだけ。
+ * 決まらなければ候補（5件まで）を返す（画面で選ぶ）
+ */
+export function pickExistingBox(rows: ExistingBoxRow[], setCode: string, boxType: "box" | "case", expectedName: string):
+  { match: ExistingBoxMatch | null; candidates: ExistingBoxMatch[] } {
+  const set = setCode.replace(/[^A-Za-z0-9]/g, "").toUpperCase().match(/^([A-Z]+)(\d+)$/);
+  if (!set) return { match: null, candidates: [] };
+  const code = new RegExp(`(?<![A-Z0-9])${set[1]}-?0*${Number(set[2])}(?![0-9])`);
+  const isCase = (name: string) => /カートン|CASE/.test(name);
+  const found = rows.filter((row) => row.product_code?.trim() && !row.is_damaged)
+    .filter((row) => {
+      const name = comparableName(row.product_name);
+      if (!code.test(name) || !name.includes("未開封") || /(英語|中国|韓国)版/.test(name)) return false;
+      return boxType === "case" ? isCase(name) : /BOX|ボックス/.test(name) && !isCase(name);
+    })
+    .map((row) => ({ code: row.product_code!.trim(), name: row.product_name, price: row.sale_price }));
+  const exact = found.filter((row) => comparableName(row.name) === comparableName(expectedName));
+  if (exact.length === 1) return { match: exact[0], candidates: [] };
+  if (new Set(found.map((row) => row.code.toUpperCase())).size === 1) return { match: found[0], candidates: [] };
+  return { match: null, candidates: found.slice(0, 5) };
+}
 
 /** 「op01」「OP-1」などを「OP-01」にそろえる */
 export function normalizeSetCode(value: string) {

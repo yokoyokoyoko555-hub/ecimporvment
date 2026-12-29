@@ -7,7 +7,7 @@ import { toJpeg } from "@/lib/product-images";
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
 import { officialSetNames } from "@/lib/onepiece-products";
 import { isNumberedType, ochanokoImageNames, ochanokoPlace, subcategorySetCode, toOchanokoValues } from "@/lib/special-products";
-import { existingOchanokoFor, fail, listSpecialProducts } from "@/lib/special-products-db";
+import { existingOchanokoFor, existingProductBlock, fail, listSpecialProducts } from "@/lib/special-products-db";
 
 // PSA・未開封品のおちゃのこ用（任意）。part=csv で商品CSV、part=images で画像管理に入れる写真のZIP。
 // 写真の名前はどちらも ochanokoImageNames で決めるので、別々に取っても合う
@@ -39,6 +39,8 @@ export async function POST(request: Request) {
   const { ids, part } = parsed.data;
   const products = (await listSpecialProducts(ids)).reverse();
   if (products.length !== new Set(ids).size) return fail("消された商品が入っています。画面を読み込み直してください", 409);
+  const blocked = existingProductBlock(products);
+  if (blocked) return blocked;
   // スリーブ・プレイマット・デッキ販売のカテゴリ・サブカテゴリ・説明は、同じ種類の既存の商品と同じにする
   const existing = await existingOchanokoFor(products);
   const noExisting = products.find((product) => isNumberedType(product.box_type) && !existing[product.box_type]);

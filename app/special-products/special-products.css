@@ -29,3 +29,11 @@
 .special .officialCandidate small{display:block;color:#5b6b66;font-size:12px}
 .special .officialLookupRow{flex-wrap:wrap;align-items:flex-end}
 .special .officialLookupRow .officialWords{flex:1;min-width:260px}
+.special .bulkHelp{margin:0 0 12px;color:var(--muted);font-size:13px;line-height:1.6}
+.special .bulkThumb{width:64px;height:64px;object-fit:contain;border-radius:6px;border:1px solid #cfd8d4;background:#fff}
+.special .bulkSealed td small{display:block;margin-top:3px}
+.special .bulkSealed td select{margin-top:6px;max-width:100%}
+.special .bulkSealed td input{width:100%;min-width:90px}
+.special .bulkExisting,.special .existingTag{color:#1f6f5c;font-weight:600}
+.special .existingTag{display:block;font-size:12px}
+.special .bulkSealed td:nth-child(2) small{white-space:nowrap}

@@ -11,6 +11,7 @@ import {
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
 import type { PsaLabel } from "@/lib/psa";
 import { loadSettings, saveFile } from "../shopify/browser";
+import { BulkSealed } from "./bulk-sealed";
 
 
 // 入力中は数字も文字のまま持つ
@@ -21,7 +22,7 @@ const emptyForm = (kind: "psa" | "box", boxType: BoxType | "" = kind === "box" ?
   kind, code: "", game: "ワンピースカード", language: "ja", name: "", name_en: "", set_code: "", card_number: "", features: "",
   cert_number: "", grade: "", box_type: boxType, shrink: true, title_ja: "", title_en: "",
   price: "", overseas_price: "", cost: "", quantity: "1", weight: "", images: "", hs_code: "",
-  ochanoko_category: "", ochanoko_subcategory: "",
+  ochanoko_category: "", ochanoko_subcategory: "", existing_product: false,
 });
 
 const toForm = (product: SpecialProduct): Form => ({
@@ -339,8 +340,16 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
 
   const chosen = products.filter((product) => selected.has(product.id)).reverse();
 
+  // 既存の商品につなぐ商品（まとめて取得）は、admin を通す「一括登録」だけで出す。CSV や Shopify への直接登録では二重に作ってしまう
+  function blockExisting() {
+    const codes = chosen.filter((product) => product.existing_product).map((product) => product.code);
+    if (!codes.length) return false;
+    setExportMessage({ error: true, text: `既存の商品につなぐ商品（${codes.slice(0, 5).join("・")}${codes.length > 5 ? " ほか" : ""}）は、「スマレジ・admin・Shopifyに一括登録」で出してください。選択から外すと、ほかの商品はこのボタンで出せます` });
+    return true;
+  }
+
   async function exportCsv(target: "smaregi" | "shopify" | "ochanoko") {
-    if (busy || !chosen.length) return;
+    if (busy || !chosen.length || blockExisting()) return;
     const column = `${target}_exported_at` as const;
     const name = { smaregi: "スマレジ", shopify: "Shopify", ochanoko: "おちゃのこ" }[target];
     const shopify = chosen.map((product) => items.get(product.id)!);
@@ -392,7 +401,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
 
   // Shopify に直接登録する（商品の CSV と税関用 CSV の代わり）。数件ずつ送る
   async function registerShopify() {
-    if (busy || !chosen.length) return;
+    if (busy || !chosen.length || blockExisting()) return;
     const again = chosen.filter((product) => product.shopify_exported_at).length;
     const warned = chosen.filter((product) => items.get(product.id)!.warnings.some((warning) => warning !== "写真なし")).length;
     const notes = [
@@ -430,9 +439,11 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
   async function registerAll() {
     if (busy || !chosen.length) return;
     const again = chosen.filter((product) => product.smaregi_exported_at).length;
+    const linked = chosen.filter((product) => product.existing_product).length;
     const notes = [
       again ? `前にスマレジに出した商品: ${again}件（admin にもうある商品は、スマレジと admin には作らず、Shopify だけ続けます）` : "",
-      "在庫は、この画面の「数」を admin の店頭在庫に入れます。",
+      linked ? `既存の商品につなぐ商品: ${linked}件（スマレジ・admin には作らず、admin の商品の在庫・価格で Shopify に出します）` : "",
+      linked < chosen.length ? "在庫は、この画面の「数」を admin の店頭在庫に入れます。" : "",
     ].filter(Boolean);
     if (!confirm(`${notes.join("\n")}\n\n${chosen.length}件をスマレジ・admin・Shopifyに登録します。よろしいですか？`)) return;
     setBusy(true);
@@ -525,7 +536,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
     <div className="shopify special">
       <section className="panel">
         <div className="panelHeader">
-          <h2>{editing ? `${editing.code} を直す` : "商品登録"}</h2>
+          <h2>{editing ? `${editing.code} を直す` : "商品登録"}{editing?.existing_product && <small className="existingTag">既存の商品につないでいます（商品コードはおちゃのこの商品のまま）</small>}</h2>
           {editing && <button type="button" className="button secondary" onClick={startNew}>直すのをやめる</button>}
         </div>
         <form className="shopifyBody" onSubmit={(event) => { event.preventDefault(); void save(); }}>
@@ -670,6 +681,16 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
         </form>
       </section>
 
+      {kind === "box" && (
+        <BulkSealed
+          boxTypes={boxTypes}
+          onAdded={(added) => {
+            setProducts((current) => [...[...added].reverse(), ...current]);
+            setSelected((current) => new Set([...current, ...added.map((product) => product.id)]));
+          }}
+        />
+      )}
+
       <section className="panel">
         <div className="panelHeader"><h2>出力（{products.length.toLocaleString()}件）</h2></div>
         <div className="shopifyBody">
@@ -724,7 +745,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
                           />
                         </td>
                         {isPsa ? null : <td>{BOX_TYPES[product.box_type as BoxType] ?? ""}</td>}
-                        <td>{product.code}</td>
+                        <td>{product.code}{product.existing_product && <small className="existingTag">既存につなぐ</small>}</td>
                         <td>{japaneseTitle(product)}<small>{item.title}</small></td>
                         <td className="number">{yen(product.price)}</td>
                         <td className="number">{product.quantity}</td>

@@ -4,7 +4,7 @@ import { pool, query } from "@/lib/db";
 import { registerShopifyProduct, ShopifyApiError, shopifyReady } from "@/lib/shopify-api";
 import { pickShopifySettings } from "@/lib/shopify-csv";
 import { toShopifyItem } from "@/lib/special-products";
-import { fail, listSpecialProducts } from "@/lib/special-products-db";
+import { existingProductBlock, fail, listSpecialProducts } from "@/lib/special-products-db";
 
 // PSA・未開封品を Shopify に直接登録する（CSV と税関用 CSV の代わり）。画面から数件ずつ呼ぶ
 const schema = z.object({
@@ -21,8 +21,12 @@ export async function POST(request: Request) {
   const words: Record<string, string> = {};
   for (const row of (await query<{ ja: string; en: string }>("SELECT ja,en FROM shopify_translations")).rows) words[row.ja] = row.en;
 
+  const products = await listSpecialProducts(parsed.data.ids);
+  // 既存の商品につなぐ商品は admin を通して出す（admin の在庫・価格が Shopify に送られるように）
+  const blocked = existingProductBlock(products);
+  if (blocked) return blocked;
   const results = [];
-  for (const product of await listSpecialProducts(parsed.data.ids)) {
+  for (const product of products) {
     const item = toShopifyItem(product, settings, words);
     if (!item.include || !item.canInclude) {
       results.push({ id: product.id, code: product.code, ok: false, message: `登録できません（${item.skip || item.warnings.join("、") || "確認が必要"}）` });

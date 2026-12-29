@@ -4,7 +4,7 @@ import { z } from "zod";
 import { pool } from "@/lib/db";
 import { buildSmaregiCsv } from "@/lib/ochanoko-smaregi";
 import { smaregiDepartment, toSmaregiRow } from "@/lib/special-products";
-import { fail, listSpecialProducts } from "@/lib/special-products-db";
+import { existingProductBlock, fail, listSpecialProducts } from "@/lib/special-products-db";
 
 const schema = z.object({
   ids: z.array(z.string().regex(/^\d{1,18}$/)).min(1, "商品を選んでください").max(5000),
@@ -17,6 +17,8 @@ export async function POST(request: Request) {
   const { ids } = parsed.data;
   const products = (await listSpecialProducts(ids)).reverse();
   if (products.length !== new Set(ids).size) return fail("消された商品が入っています。画面を読み込み直してください", 409);
+  const blocked = existingProductBlock(products);
+  if (blocked) return blocked;
   const rows: string[][] = [];
   for (const product of products) {
     // 部門IDは種類で決まる（lib/special-products.ts）。種類が今はない古い商品は止める

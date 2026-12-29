@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { query } from "./db";
-import { DESCRIPTION_SOURCE, isNumberedType, type ExistingOchanoko, type ExistingOchanokoByType, NUMBERED_CODES, nextNumberedCode, type NumberedType, type SpecialInput, type SpecialProduct } from "./special-products";
+import {
+  DESCRIPTION_SOURCE, type ExistingBoxRow, isNumberedType, type ExistingOchanoko, type ExistingOchanokoByType, japaneseTitle, NUMBERED_CODES, nextNumberedCode,
+  type NumberedType, pickExistingBox, type SpecialInput, type SpecialProduct,
+} from "./special-products";
 
 export const COLUMNS = [
   "kind", "code", "game", "language", "name", "name_en", "set_code", "card_number", "features", "cert_number", "grade",
   "box_type", "shrink", "title_ja", "title_en", "price", "overseas_price", "cost", "quantity", "weight", "images", "hs_code",
-  "ochanoko_category", "ochanoko_subcategory",
+  "ochanoko_category", "ochanoko_subcategory", "existing_product",
 ] as const satisfies readonly (keyof SpecialInput)[];
 
 export const valuesOf = (value: SpecialInput) => COLUMNS.map((column) => value[column]);
@@ -22,13 +25,45 @@ export async function listSpecialProducts(ids?: string[]) {
 }
 
 /** ほかの商品が同じコードを使っていないか。大文字と小文字は区別しない（在庫連携が区別しないため） */
-export async function codeInUse(code: string) {
+/** 商品コードがほかで使われているか。既存の商品につなぐ商品（existing）は、おちゃのこの商品コードを使うので、CardFlow のカードだけ見る */
+export async function codeInUse(code: string, existing = false) {
   const result = await query(
-    `SELECT 1 FROM legacy_product_codes WHERE upper(product_code)=$1
-     UNION ALL SELECT 1 FROM products WHERE upper(product_code)=$1 LIMIT 1`,
+    existing
+      ? "SELECT 1 FROM products WHERE upper(product_code)=$1 LIMIT 1"
+      : `SELECT 1 FROM legacy_product_codes WHERE upper(product_code)=$1
+         UNION ALL SELECT 1 FROM products WHERE upper(product_code)=$1 LIMIT 1`,
     [code],
   );
   return Boolean(result.rowCount);
+}
+
+/** 既存の商品につなぐ商品が入っていれば、止める理由を返す。admin・スマレジ・おちゃのこにもうあるので、CSV や Shopify への直接登録で二重に作らない */
+export function existingProductBlock(products: Pick<SpecialProduct, "code" | "existing_product">[]) {
+  const codes = products.filter((product) => product.existing_product).map((product) => product.code);
+  return codes.length
+    ? fail(`既存の商品につなぐ商品（${codes.slice(0, 5).join("・")}${codes.length > 5 ? " ほか" : ""}）は、「スマレジ・admin・Shopifyに一括登録」で出してください（スマレジ・おちゃのこにもうあるので、二重に作らないため）`, 409)
+    : null;
+}
+
+/** おちゃのこの既存の未開封品（取り込んだ最新版CSV）。まとめて取得で、商品コードと価格を入れるのに使う。読むだけ */
+export async function existingSealedRows() {
+  return (await query<ExistingBoxRow>(
+    `SELECT product_code,product_name,sale_price,is_damaged FROM legacy_ochanoko_products
+     WHERE product_name LIKE '%未開封%' AND product_code IS NOT NULL AND product_code<>''`,
+  )).rows;
+}
+
+/**
+ * 既存の商品につなぐ印の商品を保存してよいか。おちゃのこの既存の未開封品に、同じ商品コードで同じ弾の BOX・カートンがあるときだけ。
+ * だめなら理由を返す（打ち間違いで、ほかの商品につながないように）
+ */
+export async function existingProductError(value: SpecialInput) {
+  if (!value.existing_product) return null;
+  if (value.box_type !== "box" && value.box_type !== "case") return "既存の商品につなげるのは、BOX・カートンだけです";
+  const rows = (await existingSealedRows()).filter((row) => row.product_code?.trim().toUpperCase() === value.code.toUpperCase());
+  const { match, candidates } = pickExistingBox(rows, value.set_code, value.box_type, japaneseTitle(value));
+  if (match || candidates.length) return null;
+  return `おちゃのこの既存の商品に、商品コード ${value.code} の ${value.set_code} 未開封${value.box_type === "case" ? "カートン" : "BOX"}がありません。商品コードを確かめてください`;
 }
 
 /** スリーブ・プレイマット・デッキ販売の次の商品コード。おちゃのこの商品コード（取り込んだCSV）と CardFlow の商品から数える。読むだけ */
