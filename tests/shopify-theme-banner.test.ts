@@ -88,3 +88,41 @@ test("消す: ブロックごと外し、ほかのスライドとスライドで
   assert.deepEqual(readSlides(base).map((s) => s.id), ["b0", "b1", "b2"]);
   for (const id of ["x", "t", ""]) assert.throws(() => removeSlide(base, id), /読み直して/);
 });
+
+test("リンクだけ変える: 画像・見出し・並びはそのまま。見つからなければ止める", async () => {
+  const { setSlideLink } = await import("../lib/shopify-theme-banner");
+  const base = group(["a.jpg", "b.jpg"]);
+  base.sections.slider.blocks!.b1.settings!.heading = "Our shop";
+  const next = setSlideLink(base, "b1", "shopify://collections/single-cards");
+  assert.deepEqual(readSlides(next).map((s) => [s.id, s.image, s.heading, s.link]), [
+    ["b0", "shopify://shop_images/a.jpg", "", "/"],
+    ["b1", "shopify://shop_images/b.jpg", "Our shop", "shopify://collections/single-cards"],
+  ]);
+  assert.equal(readSlides(base)[1].link, "/", "元の形は変えない");
+  assert.equal(readSlides(setSlideLink(base, "b0", "")).at(0)?.link, "", "空にもできる（全商品の一覧）");
+  assert.throws(() => setSlideLink(base, "zz", "/"), /見つかりません/);
+});
+
+test("リンク: 画面に見せる形（shopify:// → /）と、入れられるかの確かめ", async () => {
+  const { fromThemeLink, linkError, toThemeLink } = await import("../lib/shopify-theme-banner");
+  assert.equal(fromThemeLink("shopify://collections/op-18"), "/collections/op-18");
+  assert.equal(fromThemeLink("shopify://pages/shipping#over-200k"), "/pages/shipping#over-200k");
+  assert.equal(fromThemeLink("https://www.youtube.com/@torecabinks"), "https://www.youtube.com/@torecabinks");
+  assert.equal(fromThemeLink(toThemeLink("/collections/st-37")), "/collections/st-37");
+  for (const ok of ["", "/collections/op-18", "https://www.youtube.com/watch?v=1", "shopify://pages/shipping"]) assert.equal(linkError(ok), null, ok);
+  assert.match(linkError("collections/op-18") ?? "", /で始めて/);
+  assert.match(linkError("http://example.com") ?? "", /で始めて/);
+  assert.match(linkError("/collections/op 18") ?? "", /空白/);
+  assert.match(linkError(`/${"a".repeat(500)}`) ?? "", /長すぎ/);
+});
+
+test("手元の画像: 名前は店の案内として見分けられ、ふだんの差し替え先にならない。JPEG だけ受ける", async () => {
+  const { isJpeg, uploadImageName } = await import("../lib/shopify-theme-banner");
+  const name = uploadImageName(7);
+  assert.equal(name, "cardflow-upload-7.jpg");
+  assert.equal(classifyImage(`shopify://shop_images/${name}`).kind, "other");
+  const slides = readSlides(group([name, "cardflow-set-op-18-1.jpg"]));
+  assert.deepEqual(suggestTarget(slides, "set", "OP-19"), { mode: "add", index: 1 });
+  assert.equal(isJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), true);
+  assert.equal(isJpeg(new Uint8Array([0x89, 0x50, 0x4e, 0x47])), false);
+});

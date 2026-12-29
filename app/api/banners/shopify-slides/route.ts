@@ -2,19 +2,22 @@ import { requireUser } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { shopifyReady } from "@/lib/shopify-api";
 import {
-  applySlide, bannerImageName, removeSlide, reorderSlides, toThemeLink, mainThemeId, readHeaderGroup, readSlides, slideThumbnails, suggestTarget, uploadBannerImage, writeHeaderGroup, type Target,
+  applySlide, bannerImageName, fromThemeLink, isJpeg, linkError, removeSlide, reorderSlides, setSlideLink, toThemeLink, mainThemeId, readHeaderGroup, readSlides,
+  slideThumbnails, suggestTarget, uploadBannerImage, uploadImageName, writeHeaderGroup, type Target,
 } from "@/lib/shopify-theme-banner";
 
 export const maxDuration = 120;
 const MAX_BYTES = 10 * 1024 * 1024;
 
-// バナーの画面: Shopify のトップのスライドを読む（GET）・差し替える／足す（POST）・並べ替える（PUT）・消す（DELETE）
+// バナーの画面: Shopify のトップのスライドを読む（GET）・差し替える／足す（POST。作ったバナーか、手元の画像）・
+// 並べ替える（PUT）・リンクだけ変える（PATCH）・消す（DELETE）
 async function current(kind: "set" | "youtube", code: string) {
   const themeId = await mainThemeId();
   const group = await readHeaderGroup(themeId);
   const slides = readSlides(group);
   const thumbs = await slideThumbnails(slides).catch(() => ({} as Record<string, string>));
-  return { themeId, group, slides: slides.map((slide) => ({ ...slide, thumb: thumbs[slide.image] ?? "" })), suggested: suggestTarget(slides, kind, code) };
+  // 画面にはリンクを /collections/… の形で見せる（テーマの中は shopify://collections/…）
+  return { themeId, group, slides: slides.map((slide) => ({ ...slide, link: fromThemeLink(slide.link), thumb: thumbs[slide.image] ?? "" })), suggested: suggestTarget(slides, kind, code) };
 }
 
 const kindOf = (value: unknown) => (value === "youtube" ? "youtube" : "set") as "set" | "youtube";
@@ -47,11 +50,19 @@ export async function POST(request: Request) {
     if (file.size > MAX_BYTES) return NextResponse.json({ error: "バナーの画像が大きすぎます（10MB まで）" }, { status: 413 });
     const kind = kindOf(form.get("kind"));
     const code = String(form.get("code") ?? "").trim().slice(0, 20);
-    const link = String(form.get("link") ?? "").trim().slice(0, 500);
-    if (link && !/^(\/|https:\/\/|shopify:\/\/)/.test(link)) return NextResponse.json({ error: "リンク先は / か https:// で始めてください" }, { status: 400 });
+    const link = String(form.get("link") ?? "").trim();
+    const badLink = linkError(link);
+    if (badLink) return NextResponse.json({ error: badLink }, { status: 400 });
     const targetValue = String(form.get("target") ?? "");
-    const filename = bannerImageName(kind, code);
-    const image = await uploadBannerImage(new Uint8Array(await file.arrayBuffer()), filename, kind === "youtube" ? "YouTube video" : `${code} release banner`);
+    // source=upload: 手元の画像（画面で 2160×840 の JPEG にしてある）。店の案内として上げ、ふだんの差し替え先にはしない
+    const uploaded = form.get("source") === "upload";
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (uploaded && !isJpeg(bytes)) return NextResponse.json({ error: "画像を読めませんでした。JPEG・PNG・WebP の画像を選び直してください" }, { status: 400 });
+    const filename = uploaded ? uploadImageName() : bannerImageName(kind, code);
+    const alt = uploaded
+      ? String(form.get("alt") ?? "").trim().slice(0, 200) || "TorecaBinks"
+      : kind === "youtube" ? "YouTube video" : `${code} release banner`;
+    const image = await uploadBannerImage(bytes, filename, alt);
     // 上げているあいだに変わっていないよう、書く直前に読み直す
     const { themeId, group, slides } = await current(kind, code);
     const target: Target = targetValue.startsWith("add:")
@@ -84,6 +95,35 @@ export async function PUT(request: Request) {
       next = reorderSlides(group, body.order as string[]);
     } catch (error) {
       return NextResponse.json({ error: error instanceof Error ? error.message : "並べ替えられません" }, { status: 409 });
+    }
+    await writeHeaderGroup(themeId, next);
+    const after = await current(kind, code);
+    return NextResponse.json({ slides: after.slides, suggested: after.suggested });
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+// 1枚のリンク（押したときに開くページ）だけ変える（PATCH { id, link, kind, code }）。空なら全商品の一覧
+export async function PATCH(request: Request) {
+  const auth = await requireUser(); // middleware を通らない窓口（lib/auth-rules.ts の UPLOAD_PATHS）
+  if ("response" in auth) return auth.response;
+  if (!shopifyReady()) return NextResponse.json({ error: "Shopify の鍵が設定されていません" }, { status: 503 });
+  try {
+    const body = (await request.json().catch(() => ({}))) as { id?: unknown; link?: unknown; kind?: unknown; code?: unknown };
+    if (typeof body.id !== "string" || !body.id) return NextResponse.json({ error: "リンクを変えるスライドがありません" }, { status: 400 });
+    const link = typeof body.link === "string" ? body.link.trim() : "";
+    const badLink = linkError(link);
+    if (badLink) return NextResponse.json({ error: badLink }, { status: 400 });
+    const kind = kindOf(body.kind);
+    const code = String(body.code ?? "").trim().slice(0, 20);
+    // 書く直前に読み直して、そのスライドがまだあるか確かめる
+    const { themeId, group } = await current(kind, code);
+    let next;
+    try {
+      next = setSlideLink(group, body.id, toThemeLink(link));
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "リンクを変えられません" }, { status: 409 });
     }
     await writeHeaderGroup(themeId, next);
     const after = await current(kind, code);

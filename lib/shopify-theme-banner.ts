@@ -1,4 +1,5 @@
 import { shopifyGraphql } from "./shopify-api";
+export { fromThemeLink, linkError, toThemeLink } from "./slide-link";
 
 // バナーの画面から、Shopify のトップのスライド（テーマの sections/header-group.json の binks-slider）に入れる（2026-12-26）。並べ替え・消すもできる。
 // スライドは「直近3弾ぐらい＋店の案内＋YouTube の宣伝」（ユーザー決定）。ふだんは差し替え:
@@ -6,6 +7,8 @@ import { shopifyGraphql } from "./shopify-api";
 //   - YouTube のバナー: 前の YouTube のスライド、なければ弾のスライドのあとに足す
 //   - 店の案内（CardFlow 以外で入れたスライド）は、自分で選ばない限り触らない
 // CardFlow が入れた画像は、ファイル名で見分ける（cardflow-set-st-37-<時刻>.jpg・cardflow-youtube-<時刻>.jpg）。
+// 手元の画像を上げたスライド（cardflow-upload-<時刻>.jpg）は店の案内として扱い、ふだんの差し替え先にはしない（2026-12-29）。
+// スライドごとのリンク（押したときに開くページ）も、ここで変えられる（2026-12-29）。
 // binx-global の store/theme.py は、店のスライドを読んでから書くので、ここで入れたスライドを消さない。
 
 export const MAX_SET_SLIDES = 3;
@@ -33,6 +36,16 @@ export function bannerImageName(kind: "set" | "youtube", code: string, now = Dat
   return kind === "set" && safe ? `cardflow-set-${safe}-${now}.jpg` : `cardflow-${kind}-${now}.jpg`;
 }
 
+/** 手元の画像を上げるときの名前。弾・YouTube の形にしないので、店の案内（other）になる */
+export function uploadImageName(now = Date.now()) {
+  return `cardflow-upload-${now}.jpg`;
+}
+
+/** JPEG か（画面で 2160×840 の JPEG にしてから送る。ほかの形は受けない） */
+export function isJpeg(bytes: Uint8Array) {
+  return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+}
+
 /** Shopify が JSON の先頭に付けるコメントを外す */
 export function parseThemeJson(text: string): HeaderGroup {
   return JSON.parse(text.replace(/^\s*\/\*[\s\S]*?\*\//, ""));
@@ -53,13 +66,6 @@ export function readSlides(group: HeaderGroup): Slide[] {
     const image = String(settings.image ?? "");
     return [{ id, image, heading: String(settings.heading ?? ""), text: String(settings.text ?? ""), link: String(settings.link ?? ""), ...classifyImage(image) }];
   });
-}
-
-/** テーマのリンクの書き方にする（店のスライドは shopify://collections/… の形。外のページは https:// のまま） */
-export function toThemeLink(link: string) {
-  const value = link.trim();
-  const match = value.match(/^\/(collections|pages|products|blogs)\/(.+)$/);
-  return match ? `shopify://${match[1]}/${match[2]}` : value;
 }
 
 export type Target = { mode: "replace"; id: string } | { mode: "add"; index: number };
@@ -112,6 +118,18 @@ export function removeSlide(group: HeaderGroup, id: string): HeaderGroup {
   delete blocks[id];
   const order = (section.block_order ?? []).filter((blockId) => blockId !== id);
   return { ...group, sections: { ...group.sections, [key]: { ...section, blocks, block_order: order } } };
+}
+
+/** スライドのリンクだけを変えた形を返す（画像・見出し・文・並びはそのまま）。見つからなければ止める */
+export function setSlideLink(group: HeaderGroup, id: string, link: string): HeaderGroup {
+  const key = sliderKey(group);
+  if (!key) throw new Error("トップのスライドショー（binks-slider）が見つかりません");
+  const section = group.sections[key];
+  const block = section.blocks?.[id];
+  if (block?.type !== "slide" || !(section.block_order ?? []).includes(id))
+    throw new Error("リンクを変えるスライドが見つかりません（ほかの人が変えたかもしれません）。読み直してください");
+  const blocks = { ...(section.blocks ?? {}), [id]: { ...block, settings: { ...(block.settings ?? {}), link } } };
+  return { ...group, sections: { ...group.sections, [key]: { ...section, blocks } } };
 }
 
 /** スライドを差し替える・足した形を返す（見出しと文は空: 絵に文字が入っているため） */
