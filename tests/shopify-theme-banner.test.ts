@@ -37,6 +37,18 @@ test("差し替え先: 同じ弾 → 弾が3枚なら一番古い → 足りな�
   assert.deepEqual(suggestTarget(readSlides(group(shop)), "set", "OP-19"), { mode: "add", index: 0 });
 });
 
+test("画像の名前で見分けられないスライドでも、リンクが弾の一覧なら弾のスライド（店で入れた OP-18 のバナー）", () => {
+  const custom: HeaderGroup = group(["binks-op18.jpg", "cardflow-set-st-37-200.jpg", "cardflow-upload-5.jpg", "binks-hero.jpg"]);
+  const link = (id: string, value: string) => { custom.sections.slider.blocks![id].settings!.link = value; };
+  link("b0", "shopify://collections/op-18");
+  link("b2", "shopify://collections/eb5");
+  link("b3", "shopify://pages/shipping");
+  const slides = readSlides(custom);
+  assert.deepEqual(slides.map((item) => [item.kind, item.code]), [["set", "OP-18"], ["set", "ST-37"], ["set", "EB-05"], ["other", ""]]);
+  // 同じ弾のバナーを作れば、そのスライドと差し替える
+  assert.deepEqual(suggestTarget(slides, "set", "OP-18"), { mode: "replace", id: "b0" });
+});
+
 test("差し替え先: YouTube は前の YouTube、なければ弾のあとに足す", () => {
   const withYt = readSlides(group(["cardflow-set-op-18-1.jpg", "cardflow-youtube-2.jpg", "binks-hero.jpg"]));
   assert.deepEqual(suggestTarget(withYt, "youtube"), { mode: "replace", id: "b1" });

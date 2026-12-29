@@ -8,6 +8,7 @@ export { fromThemeLink, linkError, toThemeLink } from "./slide-link";
 //   - 店の案内（CardFlow 以外で入れたスライド）は、自分で選ばない限り触らない
 // CardFlow が入れた画像は、ファイル名で見分ける（cardflow-set-st-37-<時刻>.jpg・cardflow-youtube-<時刻>.jpg）。
 // 手元の画像を上げたスライド（cardflow-upload-<時刻>.jpg）は店の案内として扱い、ふだんの差し替え先にはしない（2026-12-29）。
+// ただし、画像の名前で見分けられなくても、リンクが弾の一覧（/collections/op-18 など）なら弾のスライドとして扱う（classifySlide。2026-12-30）。
 // スライドごとのリンク（押したときに開くページ）も、ここで変えられる（2026-12-29）。
 // binx-global の store/theme.py は、店のスライドを読んでから書くので、ここで入れたスライドを消さない。
 
@@ -28,6 +29,20 @@ export function classifyImage(image: string): { kind: SlideKind; code: string; s
   const match = image.match(FILE_PATTERN);
   if (!match) return { kind: "other", code: "", stamp: 0 };
   return { kind: match[1].toLowerCase() as SlideKind, code: (match[2] ?? "").toUpperCase(), stamp: Number(match[3]) };
+}
+
+/**
+ * 画像の名前で見分けられないスライド（店で入れた・手元の画像を上げた）でも、リンクが弾の一覧（/collections/op-18 など）なら
+ * その弾のスライドとして扱う（2026-12-30「1はブースターだけど店の案内になっている」）。同じ弾のバナーを作ればこれと差し替わり、
+ * 弾のスライドの数にも入る（時刻はないので一番古い扱い）
+ */
+export function classifySlide(image: string, link: string): { kind: SlideKind; code: string; stamp: number } {
+  const byImage = classifyImage(image);
+  if (byImage.kind !== "other") return byImage;
+  const set = link.trim().match(/^(?:shopify:\/)?\/collections\/([a-z]{1,4}-?\d{1,2})\/?$/i)?.[1];
+  if (!set) return byImage;
+  const code = set.toUpperCase().replace(/^([A-Z]+)-?(\d+)$/, (_, prefix: string, number: string) => `${prefix}-${number.padStart(2, "0")}`);
+  return { kind: "set", code, stamp: 0 };
 }
 
 /** Shopify に上げる画像の名前（見分けるための形） */
@@ -64,7 +79,7 @@ export function readSlides(group: HeaderGroup): Slide[] {
     if (!block || block.type !== "slide") return [];
     const settings = block.settings ?? {};
     const image = String(settings.image ?? "");
-    return [{ id, image, heading: String(settings.heading ?? ""), text: String(settings.text ?? ""), link: String(settings.link ?? ""), ...classifyImage(image) }];
+    return [{ id, image, heading: String(settings.heading ?? ""), text: String(settings.text ?? ""), link: String(settings.link ?? ""), ...classifySlide(image, String(settings.link ?? "")) }];
   });
 }
 
