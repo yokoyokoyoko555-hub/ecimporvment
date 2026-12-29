@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { setCollectionPath } from "@/lib/banner";
 import { linkError } from "@/lib/slide-link";
+import { moveTo } from "@/lib/slide-order";
 
 type SlideView = { id: string; kind: "set" | "youtube" | "other"; code: string; link: string; heading: string; thumb: string };
 type Target = { mode: "replace"; id: string } | { mode: "add"; index: number };
@@ -59,6 +60,8 @@ export function ShopifySlides({ kind, code, ready, canSend, getImage }: { kind: 
   // 並べ替え中の並び（slides の id）。店の並びと同じなら null
   const [order, setOrder] = useState<string[] | null>(null);
   const shown = slides && order ? order.map((id) => slides.find((slide) => slide.id === id)!).filter(Boolean) : slides;
+  // ドラッグ中のスライドと、つかむ前の並び（枠の外で離したら戻す）
+  const [drag, setDrag] = useState<{ id: string; before: string[] | null } | null>(null);
   // リンクを変えているスライド（id と入力中の値）
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
   // 手元の画像（切りそろえたもの）と、そのスライドのリンク・画像の説明
@@ -76,13 +79,11 @@ export function ShopifySlides({ kind, code, ready, canSend, getImage }: { kind: 
     setEditing(null);
   }
 
-  function move(index: number, step: -1 | 1) {
+  function move(id: string, to: number) {
     if (!slides) return;
-    const ids = (order ?? slides.map((slide) => slide.id)).slice();
-    const to = index + step;
-    if (to < 0 || to >= ids.length) return;
-    [ids[index], ids[to]] = [ids[to], ids[index]];
-    setOrder(ids.join() === slides.map((slide) => slide.id).join() ? null : ids);
+    const saved = slides.map((slide) => slide.id);
+    const ids = moveTo(order ?? saved, id, to);
+    setOrder(ids.join() === saved.join() ? null : ids);
   }
 
   async function saveOrder() {
@@ -269,20 +270,37 @@ export function ShopifySlides({ kind, code, ready, canSend, getImage }: { kind: 
       </div>
       {slides && (
         <>
-          <p className="subtitle">差し替えるスライドを選んでください（弾は3枚まで、YouTube は1枚。最初からふだんの差し替え先が選ばれています）。← → で並びを変え、「消す」でスライドを外せます。「URL を変える」で、押したときに開くページだけを変えられます。</p>
-          <div className="bannerSlideList" role="radiogroup" aria-label="差し替えるスライド">
+          <p className="subtitle">差し替えるスライドを選んでください（弾は3枚まで、YouTube は1枚。最初からふだんの差し替え先が選ばれています）。ドラッグ（または ← →）で並びを変え、「消す」でスライドを外せます。「URL を変える」で、押したときに開くページだけを変えられます。</p>
+          <div
+            className="bannerSlideList"
+            role="radiogroup"
+            aria-label="差し替えるスライド"
+            onDragOver={(event) => { if (drag) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }}
+            onDrop={(event) => { if (drag) { event.preventDefault(); setDrag(null); } }}
+          >
             {(shown ?? []).map((slide, index) => (
-              <label key={slide.id} className={choice === slide.id ? "bannerSlide picked" : "bannerSlide"}>
+              <label
+                key={slide.id}
+                className={`bannerSlide movable${choice === slide.id ? " picked" : ""}${drag?.id === slide.id ? " dragging" : ""}`}
+                draggable={!busy && !editing}
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", slide.id); // Firefox は中身がないとドラッグが始まらない
+                  setDrag({ id: slide.id, before: order });
+                }}
+                onDragEnter={() => { if (drag && drag.id !== slide.id) move(drag.id, index); }}
+                onDragEnd={() => { if (drag) { setOrder(drag.before); setDrag(null); } }}
+              >
                 <span className="bannerSlideTop">
                   <input type="radio" name="slide" checked={choice === slide.id} disabled={!!order} onChange={() => setChoice(slide.id)} />
                   <span className="bannerSlideMove">
-                    <button type="button" aria-label="前へ" disabled={busy || index === 0} onClick={(event) => { event.preventDefault(); move(index, -1); }}>←</button>
-                    <button type="button" aria-label="後ろへ" disabled={busy || index === (shown?.length ?? 0) - 1} onClick={(event) => { event.preventDefault(); move(index, 1); }}>→</button>
+                    <button type="button" aria-label="前へ" disabled={busy || index === 0} onClick={(event) => { event.preventDefault(); move(slide.id, index - 1); }}>←</button>
+                    <button type="button" aria-label="後ろへ" disabled={busy || index === (shown?.length ?? 0) - 1} onClick={(event) => { event.preventDefault(); move(slide.id, index + 1); }}>→</button>
                     <button type="button" className="bannerSlideRemove" aria-label="このスライドを消す" title={order ? "先に並びを保存するか、元に戻してください" : "このスライドを消す"} disabled={busy || !!order} onClick={(event) => { event.preventDefault(); void remove(slide, index); }}>消す</button>
                   </span>
                 </span>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                {slide.thumb ? <img src={slide.thumb} alt="" /> : <span className="bannerSlideBlank">画像なし</span>}
+                {slide.thumb ? <img src={slide.thumb} alt="" draggable={false} /> : <span className="bannerSlideBlank">画像なし</span>}
                 <span className="bannerSlideName">
                   <span>{slideName(slide, index)}{slide.heading ? `「${slide.heading}」` : ""}</span>
                   <button
