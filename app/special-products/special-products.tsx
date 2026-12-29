@@ -11,6 +11,7 @@ import {
 import { ONEPIECE_SETS } from "@/lib/onepiece-sets";
 import type { PsaLabel } from "@/lib/psa";
 import { loadSettings, saveFile } from "../shopify/browser";
+import { BulkOthers } from "./bulk-others";
 import { BulkSealed } from "./bulk-sealed";
 
 
@@ -614,7 +615,7 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
             {manualCode && numbered && !codeLocked && <small className="wide">店の続き番号の次を入れています。おちゃのこの最新版CSVを設定で取り込んでから登録すると、番号がぶつかりません</small>}
             {!isPsa && form.box_type === "other" && input("ochanoko_category", "おちゃのこのカテゴリ（必須）", { placeholder: "例: 未開封品" })}
             {!isPsa && form.box_type === "other" && input("ochanoko_subcategory", "おちゃのこのサブカテゴリ（必須）", { placeholder: "例: その他" })}
-            {notCards(form) && input("hs_code", "HSコード", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ・ファイル（プラスチック） 3926.90", inputMode: "decimal" })}
+            {notCards(form) && input("hs_code", "HSコード", { placeholder: "例: カードが入ったセット 9504.40 / スリーブ 3926.90 / プレイマット（ゴム） 4016.10", inputMode: "decimal" })}
             <label className="wide">
               写真
               <textarea name="images" placeholder={isPsa ? "psa-12345678.jpg" : "op18-box.jpg"} value={form.images} onChange={(event) => set({ images: event.target.value })} />
@@ -687,6 +688,16 @@ export function SpecialProducts({ kind, boxTypes = ["box", "case"], initial, wor
           onAdded={(added) => {
             setProducts((current) => [...[...added].reverse(), ...current]);
             setSelected((current) => new Set([...current, ...added.map((product) => product.id)]));
+          }}
+        />
+      )}
+      {kind === "box" && boxTypes.includes("sleeve") && (
+        <BulkOthers
+          onAdded={(added) => {
+            // 前に入れた商品に足りないところを足したものは、同じ行を差し替える
+            const ids = new Set(added.map((product) => product.id));
+            setProducts((current) => [...[...added].reverse(), ...current.filter((product) => !ids.has(product.id))]);
+            setSelected((current) => new Set([...current, ...ids]));
           }}
         />
       )}

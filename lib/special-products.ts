@@ -151,6 +151,7 @@ export function parseSetCodeList(text: string): { codes: string[]; errors: strin
 export type ExistingBoxRow = {
   product_code: string | null; product_name: string; sale_price: number | null; is_damaged: boolean;
   store_stock?: number; office_stock?: number; cost?: number | null; has_image?: boolean;
+  image?: string | null; // おちゃのこのメイン写真（ファイル名）
 };
 export type ExistingBoxMatch = {
   code: string; name: string; price: number | null;

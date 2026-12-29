@@ -30,16 +30,16 @@ const FIELD_HINT: Record<string, string> = {
   decide: "前から売っている商品の候補があります。既存の商品か「新しい商品として作る」かを選んでください",
 };
 const showFirstError = () => setTimeout(() => document.querySelector(".bulkSealed tr.bulkInvalidRow")?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
-const yenText = (value: number | null) => (value && value > 0 ? String(value) : "");
-const yen = (value: number | null | undefined) => (value === null || value === undefined ? "なし" : `${value.toLocaleString()}円`);
+export const yenText = (value: number | null) => (value && value > 0 ? String(value) : "");
+export const yen = (value: number | null | undefined) => (value === null || value === undefined ? "なし" : `${value.toLocaleString()}円`);
 // admin から読んだ既存の商品（在庫・原価つき）。admin の値をそのまま使い、画面では変えない
-const fromAdmin = (match: ExistingBoxMatch | null): match is ExistingBoxMatch & { store_stock: number } => match?.store_stock !== undefined;
-const toNumber = (value: string) => {
+export const fromAdmin = (match: ExistingBoxMatch | null): match is ExistingBoxMatch & { store_stock: number } => match?.store_stock !== undefined;
+export const toNumber = (value: string) => {
   const text = value.normalize("NFKC").replace(/[,¥円\s]/g, "");
   return text === "" ? null : Number(text);
 };
 
-async function getJson<T>(url: string): Promise<T> {
+export async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { cache: "no-store" });
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(result?.error || "取得できませんでした");

@@ -81,20 +81,41 @@ export function parseProductImages(html: string, pageUrl: string): string[] {
 
 let cache: { at: number; products: OfficialProduct[] } | null = null;
 
-async function fetchText(url: string) {
+export async function fetchText(url: string) {
   const response = await fetch(url, { headers: HEADERS, cache: "no-store", signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error(`公式サイトを開けませんでした（${response.status}）`);
   return response.text();
 }
 
+/** 同じ商品（ページと名前が同じ）を1つにする。同じページに別の名前の商品が並ぶこともある（バインダー Ver.1〜3 など） */
+export function uniqueProducts(products: OfficialProduct[]) {
+  const seen = new Set<string>();
+  return products.filter((product) => {
+    const key = `${product.url} ${product.title}`;
+    return !seen.has(key) && Boolean(seen.add(key));
+  });
+}
+
 /** 公式サイトの商品一覧を全部読む（6時間覚えておく） */
 export async function officialProducts(): Promise<OfficialProduct[]> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.products;
-  const first = parseProductList(await fetchText(`${LIST_URL}?subcategory=all&page=1`));
-  const rest = await Promise.all(
-    Array.from({ length: first.lastPage - 1 }, (_, index) => fetchText(`${LIST_URL}?subcategory=all&page=${index + 2}`).then((html) => parseProductList(html).products)),
-  );
-  const products = [...first.products, ...rest.flat()];
+  const readAll = async () => {
+    const first = parseProductList(await fetchText(`${LIST_URL}?subcategory=all&page=1`));
+    const rest = await Promise.all(
+      Array.from({ length: first.lastPage - 1 }, (_, index) => fetchText(`${LIST_URL}?subcategory=all&page=${index + 2}`).then((html) => parseProductList(html).products)),
+    );
+    return [...first.products, ...rest.flat()];
+  };
+  // 発売日が同じ商品の並びは読むたびに変わり、ページの境目で同じ商品が2回出て、ほかの商品が抜けることがある（2026-12-30）。
+  // 重なりがあれば読み直して、抜けた商品を足す（全部で3回まで）
+  let read = await readAll();
+  let products = uniqueProducts(read);
+  for (let round = 0; round < 2 && products.length < read.length; round++) {
+    const total = read.length;
+    read = await readAll();
+    products = uniqueProducts([...products, ...read]);
+    if (products.length >= total) break;
+  }
   cache = { at: Date.now(), products };
   return products;
 }

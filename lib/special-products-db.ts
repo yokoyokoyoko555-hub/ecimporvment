@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { adminReady, fetchAdminSealed } from "./admin-api";
 import { query } from "./db";
+import { isSupplyCode, nextFileCode, type SupplyType } from "./official-others";
 import {
   DESCRIPTION_SOURCE, type ExistingBoxRow, isNumberedType, type ExistingOchanoko, type ExistingOchanokoByType, japaneseTitle, NUMBERED_CODES, nextNumberedCode,
   type NumberedType, pickExistingBox, type SpecialInput, type SpecialProduct,
@@ -72,12 +73,47 @@ async function ochanokoSealedRows() {
 }
 
 /**
+ * 前から売っているスリーブ（SV10-）・プレイマット（PM-）・ファイル（FILE）。admin の商品（在庫・価格・原価つき）に、
+ * おちゃのこの最新版CSV の写真を足す。admin にない（まだ読めない）ものは CSV の商品。読むだけ。
+ * adminReadable は、admin がスリーブなども返す版か（admin #89）。ファイルは admin にしかないので、読めないうちは扱わない
+ */
+export async function existingSupplyRows(type: SupplyType): Promise<{ rows: ExistingBoxRow[]; adminReadable: boolean }> {
+  const { source, rows } = await existingSealedRows();
+  const isSupply = (row: ExistingBoxRow, wanted: SupplyType) => Boolean(row.product_code && isSupplyCode(wanted, row.product_code));
+  const adminReadable = source === "admin" && rows.some((row) => isSupply(row, "sleeve"));
+  const admin = adminReadable ? rows.filter((row) => isSupply(row, type)) : [];
+  const shop = (await query<ExistingBoxRow>(
+    `SELECT product_code,product_name,sale_price,is_damaged,NULLIF(raw_data->>'メイン写真','') AS image FROM legacy_ochanoko_products
+     WHERE product_code ~* '^(SV10-|PM-|FILE)'`,
+  )).rows.filter((row) => isSupply(row, type));
+  const key = (row: ExistingBoxRow) => row.product_code!.trim().toUpperCase();
+  const images = new Map(shop.map((row) => [key(row), row.image ?? null]));
+  const codes = new Set(admin.map(key));
+  return { adminReadable, rows: [...admin.map((row) => ({ ...row, image: images.get(key(row)) ?? null })), ...shop.filter((row) => !codes.has(key(row)))] };
+}
+
+/** スリーブ・プレイマット・ファイルの次の商品コード。admin だけにある商品の番号も数える。読むだけ */
+export async function nextSupplyCode(type: SupplyType, rows: ExistingBoxRow[]) {
+  const codes = rows.map((row) => row.product_code ?? "");
+  if (type !== "file") return nextNumberedCode(type, [...codes, await nextCodeBefore(type)]);
+  const own = await query<{ code: string }>("SELECT code FROM special_products WHERE code ILIKE 'FILE%'");
+  return nextFileCode([...codes, ...own.rows.map((row) => row.code)]);
+}
+/** CardFlow で数えた次の番号の、1 つ前のコード */
+const nextCodeBefore = async (type: NumberedType) => (await nextCode(type)).replace(/\d+$/, (digits) => String(Number(digits) - 1));
+
+/**
  * 既存の商品につなぐ印の商品を保存してよいか。おちゃのこの既存の未開封品に、同じ商品コードで同じ弾の BOX・カートンがあるときだけ。
  * だめなら理由を返す（打ち間違いで、ほかの商品につながないように）
  */
 export async function existingProductError(value: SpecialInput) {
   if (!value.existing_product) return null;
-  if (value.box_type !== "box" && value.box_type !== "case") return "既存の商品につなげるのは、BOX・カートンだけです";
+  if (value.box_type === "sleeve" || value.box_type === "playmat" || value.box_type === "file") {
+    const supplies = (await existingSupplyRows(value.box_type)).rows;
+    return supplies.some((row) => row.product_code?.trim().toUpperCase() === value.code.toUpperCase())
+      ? null : `店の商品に、商品コード ${value.code} がありません。商品コードを確かめてください`;
+  }
+  if (value.box_type !== "box" && value.box_type !== "case") return "既存の商品につなげるのは、BOX・カートン・スリーブ・プレイマット・ファイルだけです";
   const { source, rows } = await existingSealedRows();
   const same = rows.filter((row) => row.product_code?.trim().toUpperCase() === value.code.toUpperCase());
   const { match, candidates } = pickExistingBox(same, value.set_code, value.box_type, japaneseTitle(value));
